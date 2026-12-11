@@ -12,6 +12,8 @@
 - ONNX Runtime Objective-C 1.29.0
 - TensorFlowLiteSwift 2.17.0（Android 参考版为 2.16.1，尚未做输出 parity 对照）
 
+`build_onnxruntime_ios.sh` 在 macOS 从锁定的 Microsoft ONNX Runtime v1.29.0 源码构建设备与模拟器 framework，避免依赖有 TLS 主机名错误的预编译包下载域。构建使用官方仓库提交 `2e2543fbe9fae542f921d47a72d21d5a4ef0b710`，且保留 Git、Python 和 CocoaPods 的证书校验。
+
 Linux 云实例可维护源码、模型合同和 GitHub Actions，但没有 Apple SDK，不能在本机编译或运行 iOS Simulator。`main` 上的 macOS 工作流负责实际 iOS 构建和模拟器 UI 测试。
 
 ## 本地构建
@@ -22,6 +24,7 @@ brew install cocoapods
 sha256sum -c Models/SHA256SUMS
 python3 scripts/validate_model_contracts.py
 xcodegen generate --spec project.yml
+scripts/build_onnxruntime_ios.sh
 pod install --project-directory=.
 swift test --package-path Packages/YujianDomain
 xcodebuild -workspace YujianApp.xcworkspace -scheme YujianApp \

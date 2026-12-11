@@ -9,6 +9,7 @@ xcodebuild -version
 swift --version
 xcrun --sdk iphonesimulator --show-sdk-version
 xcodegen generate --spec project.yml
+scripts/build_onnxruntime_ios.sh
 pod install --project-directory=.
 swift test --package-path Packages/YujianDomain
 python3 scripts/validate_model_contracts.py
@@ -18,7 +19,7 @@ xcodebuild -workspace YujianApp.xcworkspace -scheme YujianApp \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-For simulator UI tests, select an available iPhone UDID from `xcrun simctl list devices available` and run `xcodebuild test` with that exact destination. Preserve the `.xcresult` bundle with the run. A successful build does not establish model parity, Vision mask quality, iPhone acceptance, or TestFlight delivery. The app packages ONNX Runtime Objective-C 1.29.0 and TensorFlowLiteSwift 2.17.0. The Android reference classifier uses TFLite 2.16.1; compare tensor inputs and outputs on the same photos before enabling Release recognition.
+For simulator UI tests, select an available iPhone UDID from `xcrun simctl list devices available` and run `xcodebuild test` with that exact destination. Preserve the `.xcresult` bundle with the run. A successful build does not establish model parity, Vision mask quality, iPhone acceptance, or TestFlight delivery. The ONNX Runtime script clones the pinned Microsoft v1.29.0 source and builds local iOS device/simulator pods; TensorFlowLiteSwift is installed from CocoaPods 2.17.0. The Android reference classifier uses TFLite 2.16.1; compare tensor inputs and outputs on the same photos before enabling Release recognition.
 
 ## Linux cloud environment
 
