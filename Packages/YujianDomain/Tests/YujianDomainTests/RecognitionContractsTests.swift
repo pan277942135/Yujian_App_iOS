@@ -62,4 +62,93 @@ final class RecognitionContractsTests: XCTestCase {
 
         XCTAssertEqual(crop, PixelCrop(left: 10, top: 40, right: 81, bottom: 181))
     }
+
+    func testTimingRecordRejectsInvalidHashAndNegativeDuration() throws {
+        let start = Date(timeIntervalSince1970: 100)
+
+        XCTAssertThrowsError(try timingRecord(
+            hash: "not-a-sha256",
+            start: start,
+            end: start.addingTimeInterval(0.01)
+        ))
+        XCTAssertThrowsError(try timingRecord(
+            start: start,
+            end: start.addingTimeInterval(-0.01)
+        ))
+    }
+
+    func testTimingRecordRequiresFailureCodeForNonSuccess() throws {
+        let start = Date(timeIntervalSince1970: 100)
+
+        XCTAssertThrowsError(try RecognitionTimingRecord(
+            sessionID: UUID(),
+            attemptID: UUID(),
+            imageID: "image-1",
+            photoSHA256: String(repeating: "a", count: 64),
+            modelVersion: "DET_FISH_v0.3",
+            stage: .detectorInference,
+            startTime: start,
+            endTime: start.addingTimeInterval(0.01),
+            status: .failure
+        ))
+    }
+
+    func testTimingRecorderAppendsConcurrentEventsAsSeparateJSONLines() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("YujianTimingTests-\(UUID().uuidString)", isDirectory: true)
+        let fileURL = directory.appendingPathComponent("recognition.jsonl")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let recorder = RecognitionTimingRecorder(fileURL: fileURL)
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let records = try (0..<12).map { index in
+            try RecognitionTimingRecord(
+                sessionID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                attemptID: UUID(),
+                imageID: "image-\(index)",
+                photoSHA256: String(repeating: "b", count: 64),
+                modelVersion: "MODEL_CROP_M1_v0.2",
+                stage: .classifierInference,
+                startTime: start,
+                endTime: start.addingTimeInterval(0.025),
+                status: .success
+            )
+        }
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for record in records {
+                group.addTask { try await recorder.append(record) }
+            }
+            try await group.waitForAll()
+        }
+
+        let contents = try String(contentsOf: fileURL, encoding: .utf8)
+        let lines = contents.split(whereSeparator: \.isNewline)
+        XCTAssertEqual(lines.count, records.count)
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let decoded = try lines.map { try decoder.decode(RecognitionTimingRecord.self, from: Data($0.utf8)) }
+        XCTAssertEqual(Set(decoded.map(\.imageID)).count, records.count)
+        XCTAssertTrue(decoded.allSatisfy { $0.sessionID == records[0].sessionID })
+        XCTAssertTrue(decoded.allSatisfy { abs($0.durationMilliseconds - 25) < 0.001 })
+    }
+
+    private func timingRecord(
+        hash: String = String(repeating: "a", count: 64),
+        start: Date,
+        end: Date
+    ) throws -> RecognitionTimingRecord {
+        try RecognitionTimingRecord(
+            sessionID: UUID(),
+            attemptID: UUID(),
+            imageID: "image-1",
+            photoSHA256: hash,
+            modelVersion: "DET_FISH_v0.3",
+            stage: .detectorInference,
+            startTime: start,
+            endTime: end,
+            status: .success
+        )
+    }
 }

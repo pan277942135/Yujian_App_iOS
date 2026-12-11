@@ -70,6 +70,24 @@ public enum RecognitionStage: String, Codable, Sendable {
     case catchReadback = "CATCH_READBACK"
 }
 
+public enum RecognitionTimingStatus: String, Codable, Sendable {
+    case success = "SUCCESS"
+    case failure = "FAILURE"
+    case cancelled = "CANCELLED"
+    case skipped = "SKIPPED"
+}
+
+/// Stable, privacy-safe reason codes. Never store localized errors, paths, or photo data here.
+public enum RecognitionFailureReason: String, Codable, Sendable {
+    case invalidInput = "INVALID_INPUT"
+    case runtimeUnavailable = "RUNTIME_UNAVAILABLE"
+    case inferenceFailed = "INFERENCE_FAILED"
+    case qualityGateRejected = "QUALITY_GATE_REJECTED"
+    case userCancelled = "USER_CANCELLED"
+    case storageFailed = "STORAGE_FAILED"
+    case readbackMismatch = "READBACK_MISMATCH"
+}
+
 public struct RecognitionTimingRecord: Codable, Equatable, Sendable {
     public let sessionID: UUID
     public let attemptID: UUID
@@ -79,11 +97,58 @@ public struct RecognitionTimingRecord: Codable, Equatable, Sendable {
     public let stage: RecognitionStage
     public let startTime: Date
     public let endTime: Date
-    public let status: String
-    public let failureReason: String?
+    public let durationMilliseconds: Double
+    public let status: RecognitionTimingStatus
+    public let failureReason: RecognitionFailureReason?
 
-    public var durationMilliseconds: Double {
-        max(0, endTime.timeIntervalSince(startTime) * 1_000)
+    public init(
+        sessionID: UUID,
+        attemptID: UUID,
+        imageID: String,
+        photoSHA256: String,
+        modelVersion: String,
+        stage: RecognitionStage,
+        startTime: Date,
+        endTime: Date,
+        status: RecognitionTimingStatus,
+        failureReason: RecognitionFailureReason? = nil
+    ) throws {
+        guard !imageID.isEmpty, !modelVersion.isEmpty else {
+            throw ValidationError.missingIdentity
+        }
+        guard photoSHA256.count == 64,
+              photoSHA256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+        else {
+            throw ValidationError.invalidPhotoHash
+        }
+        guard startTime.timeIntervalSince1970.isFinite,
+              endTime.timeIntervalSince1970.isFinite,
+              endTime >= startTime
+        else {
+            throw ValidationError.invalidTimeRange
+        }
+        guard (status == .success) == (failureReason == nil) else {
+            throw ValidationError.statusReasonMismatch
+        }
+
+        self.sessionID = sessionID
+        self.attemptID = attemptID
+        self.imageID = imageID
+        self.photoSHA256 = photoSHA256
+        self.modelVersion = modelVersion
+        self.stage = stage
+        self.startTime = startTime
+        self.endTime = endTime
+        durationMilliseconds = endTime.timeIntervalSince(startTime) * 1_000
+        self.status = status
+        self.failureReason = failureReason
+    }
+
+    public enum ValidationError: Error, Equatable {
+        case missingIdentity
+        case invalidPhotoHash
+        case invalidTimeRange
+        case statusReasonMismatch
     }
 
     enum CodingKeys: String, CodingKey {
@@ -95,7 +160,41 @@ public struct RecognitionTimingRecord: Codable, Equatable, Sendable {
         case stage
         case startTime = "start_time"
         case endTime = "end_time"
+        case durationMilliseconds = "duration_ms"
         case status
         case failureReason = "failure_reason"
+    }
+}
+
+/// Appends one validated, photo-free timing event per line. Actor isolation keeps concurrent
+/// classifier and segmentation events from interleaving in the diagnostic file.
+public actor RecognitionTimingRecorder {
+    private let fileURL: URL
+
+    public init(fileURL: URL) {
+        self.fileURL = fileURL
+    }
+
+    public func append(_ record: RecognitionTimingRecord) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+
+        var line = try encoder.encode(record)
+        line.append(0x0A)
+
+        let directory = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true
+        )
+        if !FileManager.default.fileExists(atPath: fileURL.path) {
+            FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+        }
+
+        let handle = try FileHandle(forWritingTo: fileURL)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: line)
     }
 }

@@ -1,30 +1,39 @@
 # Initial readiness report
 
-This report covers the first native project slice from `YUJIAN_IOS_NATIVE_MIGRATION_GOAL_V1_0`.
+This report records the first native iOS development slice for `YUJIAN_IOS_NATIVE_MIGRATION_GOAL_V1_0`. It is a stage report; the end-to-end migration is not complete.
 
 | Phase | Status | Evidence or remaining work |
 |---|---|---|
-| P0 repository foundation | PARTIAL | Independent public GitHub repository and `main` now exist at commit `1c080c3d0438f2ecbe7dfc5e7383448d2876561b`. The user explicitly directed keeping it public. Branch protection and required status checks are not configured. |
-| P1 Android/backend source audit | PARTIAL | Audited Android `main` `a0bf3eb481e988f2977f41f484a22c77470d0c0c` and backend `main` `e73891d25f5dafb63fe08e2c1e2bd5a388961dc8`. Selected model binaries and contracts were copied and hashed. Runtime and external distribution rights still need evidence. |
-| P2 native SwiftUI structure | IN_PROGRESS | Four native tabs, camera/photo selection, offline model species list and local fish-catch forms are implemented. The Linux host has no Xcode; the first macOS build found a missing AppIcon asset and is being corrected before CI rerun. |
-| P3 model inference and Vision | BLOCKED | Model assets and quality contracts are present. ONNX/TFLite runtime adapters, parity against source outputs and Vision API availability/mask POC remain unimplemented. |
-| P4 result and catch | PARTIAL | Manual catch can save locally with explicit source and readback verification. Model result UI, sign-in, authenticated upload, remote sync and server readback remain. |
-| P5 Metal visual migration | NOT_STARTED | Native home uses the frozen Morning Lake background. Orb, waterlight, verified FishPath and Metal parity are pending. |
-| P6 performance and memory | NOT_STARTED | Timing stages are defined. No iPhone data exists. |
-| P7 automated validation | PARTIAL | JSON/plist/YAML parsing, model-contract checks, Python bytecode compilation and copied-asset SHA256 checks passed. The macOS workflow generated the project and passed Swift domain tests; its first app build failed on the missing AppIcon asset. Simulator UI tests have not run yet. |
-| P8 iPhone acceptance | DEVICE_QA_PENDING_USER | No iPhone, recordings or user evidence are attached. |
-| P9 TestFlight | BLOCKED | Apple account and signing material are not configured. |
+| P0 repository foundation | PARTIAL | `pan277942135/Yujian_App_iOS` is established on `main` at `4978dbafa2f2d12fa58f125a88d121a14a88904c`. The repository is public because the user explicitly chose to keep it public. Branch protection and required status checks are not configured. |
+| P1 Android/backend source audit | PARTIAL | Audited Android `main` `a0bf3eb481e988f2977f41f484a22c77470d0c0c` and backend `main` `e73891d25f5dafb63fe08e2c1e2bd5a388961dc8`. Selected model binaries, contracts, and visual assets are copied and hashed. Third-party redistribution rights and runtime output parity still need evidence. |
+| P2 native SwiftUI structure | PARTIAL | Four tabs, photo selection/camera capture, offline 15-class guide, and local fish-catch form/detail/archive are implemented. The exact current commit builds for iOS Simulator and passes two UI tests on GitHub macOS CI. Recognition/result/share flows and full guide content remain. |
+| P3 model inference and Vision | IN_PROGRESS | Contracts, geometry quality gate, runtime protocols, and Vision evaluation plan exist. No ONNX/TFLite runtime adapter, model parity run, iterative Vision seed-box POC, reviewed mask dataset, or production mask is implemented. |
+| P4 result and catch | PARTIAL | A user-selected fish is explicitly stored as a manual entry; local photo persistence and record readback are implemented and covered by UI flow. Model result, Top-K, authentication, backend upload/sync, and remote readback remain. |
+| P5 Metal visual migration | NOT_STARTED | The app uses the frozen Morning Lake background. Orb, waterlight, verified fish geometry, and Metal rendering/parity remain. |
+| P6 performance and memory | PARTIAL | A validated, privacy-safe, actor-isolated JSONL timing recorder and concurrent append tests are implemented. The recorder is not wired into app flows; no iPhone measurements, Instruments capture, or ten-cycle memory run exists. |
+| P7 automated validation | PARTIAL | On exact commit `4978dbafa2f2d12fa58f125a88d121a14a88904c`, model SHA/contract validation passed, Swift domain tests passed, the iOS Simulator build passed, and two iPhone Simulator UI tests passed. Detector/classifier runtime, Vision mask, Metal, performance, and physical-device tests are not implemented. |
+| P8 iPhone acceptance | DEVICE_QA_PENDING_USER | No physical iPhone run or user Evidence is attached. Simulator results do not count as device acceptance. |
+| P9 TestFlight | BLOCKED | No Apple Developer account, App Store Connect app, Team ID, or signing material is configured. |
 
-## Environment
+## Environment and repository
 
-The managed machine is Debian Linux x86_64. `gh` is authenticated as `pan277942135`, and read access to the two upstream repositories and the empty iOS repository succeeded. GitHub reported the target as public and empty. The user later directed that it remain public and authorized publication; the initial project commit was pushed to `main`. No visibility change was attempted after that instruction.
+The selected managed environment is Debian Linux x86_64, currently `running` and connected. Its observed configuration version matches the latest published version. GitHub CLI is authenticated as `pan277942135`. The repository remains public by the user's explicit direction; no visibility change was attempted. No user fish photos, personal credentials, or signing secrets are committed.
 
-The first project commit is on remote `main`; CI is running against that exact SHA. The working checkout is `/workspace/Yujian_App_iOS`.
+The working checkout is `/workspace/Yujian_App_iOS`. The current local `main` and remote `main` both point to `4978dbafa2f2d12fa58f125a88d121a14a88904c`; the worktree was clean when this report was prepared.
 
-## Local validation on 2026-12-11
+The selected environment has no local Xcode, iOS SDK, Simulator, or physical iPhone. Real Apple builds and Simulator UI tests run on GitHub Actions using `macos-15` (Xcode 16.4, Swift 6.1.2, iOS Simulator SDK version recorded in the CI artifact).
 
-- `python3 scripts/validate_model_contracts.py` passed classifier bytes, release metadata, tensor and preprocessing contracts, class order, detector bytes and pipeline thresholds.
-- `sha256sum -c Models/SHA256SUMS` passed for the detector, classifier, JSON contracts, class map, and Morning Lake art.
-- All JSON assets/manifests and `YujianApp/Info.plist` parsed successfully.
-- The Python validator compiled with `python3 -m py_compile`.
-- Swift, Xcode, XcodeGen, iOS SDK, Simulator and a physical iPhone are unavailable in this Linux environment. No Swift compile or XCTest result is claimed.
+## Current CI evidence
+
+- iOS build and Simulator UI tests: [run 48755830719](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48755830719) — passed on exact SHA `4978dbafa2f2d12fa58f125a88d121a14a88904c`; 2 UI tests, 0 failures.
+- Model contract validation: [run 48757272611](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48757272611) — passed on the same exact SHA.
+
+## Remaining migration gates
+
+- Select and integrate detector/classifier runtimes only after validating their packaging, model output contracts, and parity against Android/source outputs.
+- Wire timing events into photo intake, inference, result, and catch flows, and persist them only in the device's app-support area.
+- Implement the real inference result and complete result/catch flow without presenting manual entries as predictions.
+- Validate Apple Vision availability and seed-box support on an appropriate Apple SDK, then measure mask quality on a reviewed, consented dataset. The current four Android smoke photos are not sufficient for product acceptance.
+- Implement and compare the Metal render path against frozen Android references on a physical iPhone.
+- Collect real-device performance, memory, visual, and product acceptance evidence.
+- Configure Apple signing and App Store Connect before TestFlight distribution.
