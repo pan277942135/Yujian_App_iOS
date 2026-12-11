@@ -18,6 +18,7 @@ final class SavedFishCatch {
     var imageFileName: String?
     var imageSHA256: String?
     var entrySource: String
+    var serverCatchID: String?
 
     init(
         clientRecordID: String,
@@ -34,7 +35,8 @@ final class SavedFishCatch {
         story: String?,
         imageFileName: String?,
         imageSHA256: String?,
-        entrySource: String
+        entrySource: String,
+        serverCatchID: String? = nil
     ) {
         self.clientRecordID = clientRecordID
         self.speciesID = speciesID
@@ -51,5 +53,6 @@ final class SavedFishCatch {
         self.imageFileName = imageFileName
         self.imageSHA256 = imageSHA256
         self.entrySource = entrySource
+        self.serverCatchID = serverCatchID
     }
 }

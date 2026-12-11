@@ -135,9 +135,9 @@ private struct CatchArchiveRow: View {
                 Text(record.capturedAt.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption)
                     .foregroundStyle(AppPalette.mistBlueGray)
-                Text("手动记录")
+                Text(record.serverCatchID == nil ? "本机手动记录" : "已同步到服务端")
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(AppPalette.warmGold)
+                    .foregroundStyle(record.serverCatchID == nil ? AppPalette.warmGold : AppPalette.deepLake)
             }
             Spacer(minLength: 0)
         }

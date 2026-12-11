@@ -30,7 +30,14 @@ struct FishGuideSpecies: Identifiable, Equatable, Sendable {
         category = remote.category
         summary = remote.summary
         speciesKey = nil
-        coverURL = remote.coverImage.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
+        coverURL = remote.coverImage.flatMap { rawURL in
+            guard let resolvedURL = URL(string: rawURL, relativeTo: baseURL)?.absoluteURL,
+                  resolvedURL.scheme?.lowercased() == "https"
+            else {
+                return nil
+            }
+            return resolvedURL
+        }
     }
 
     init(offline species: ModelSpecies) {

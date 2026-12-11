@@ -3,6 +3,7 @@ import UIKit
 
 struct CatchDetailView: View {
     let record: SavedFishCatch
+    @State private var showRemoteSync = false
 
     var body: some View {
         ScrollView {
@@ -23,6 +24,11 @@ struct CatchDetailView: View {
                     Text(record.speciesID.map { "服务端鱼种 ID · \($0)" } ?? "本地鱼种目录 · \(record.speciesKey)")
                         .font(.subheadline)
                         .foregroundStyle(AppPalette.mistBlueGray)
+                    if let serverCatchID = record.serverCatchID {
+                        Text("服务端鱼获 ID · \(serverCatchID)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(AppPalette.deepLake)
+                    }
                     Text("手动记录")
                         .font(.caption)
                         .foregroundStyle(AppPalette.warmGold)
@@ -56,6 +62,25 @@ struct CatchDetailView: View {
         .background(AppPalette.lakeWhite)
         .navigationTitle("鱼获详情")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if record.serverCatchID != nil {
+                    Label("已同步", systemImage: "checkmark.icloud.fill")
+                        .font(.caption)
+                        .foregroundStyle(AppPalette.deepLake)
+                } else {
+                    Button {
+                        showRemoteSync = true
+                    } label: {
+                        Label("同步", systemImage: "icloud.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("open-catch-sync")
+                }
+            }
+        }
+        .sheet(isPresented: $showRemoteSync) {
+            CatchRemoteSyncView(record: record)
+        }
     }
 
     private func detailRow(_ title: String, value: String) -> some View {

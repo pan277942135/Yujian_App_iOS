@@ -8,7 +8,7 @@ The backend is the existing `pan277942135/Yujian` service. This app does not cre
 - `GET /api/v1/fish/species/{species_id}/detail` returns species, gallery, profile, fishing, videos, similarity, and dynamic sections.
 - Public fish knowledge IDs remain independent from classifier class indexes.
 
-The current app uses the locked model class map offline for manual records. It does not claim that this 15-class map is the complete published fish guide.
+The fish guide reads the published list and detail APIs, with the locked 15-class model catalog as its network-failure fallback. It does not treat model class indexes or local `species_key` values as server fish IDs.
 
 ## Authenticated account and catch flow
 
@@ -17,6 +17,6 @@ The current app uses the locked model class map offline for manual records. It d
 3. `POST /api/v1/catches` creates the catch using `image_upload_id`, `species_id`, `species_name`, confidence, model version, optional detector/classifier result, captured time, length, weight, location, story and `client_record_id`.
 4. `GET /api/v1/catches/by-client-record/{client_record_id}` reconciles retries. `GET /api/v1/catches/{catch_id}` and `GET /api/v1/catches` read saved catches.
 
-Network sync must follow local persistence so a failed request cannot lose the catch. The current build completes only the local save and local readback. Remote login, photo upload, sync retry and server readback are pending the API client and account flow.
+Network sync follows local persistence so a failed request cannot lose the catch. Catch detail offers per-record registration/login, Keychain token storage, explicit server fish mapping, image upload, idempotent save retry, server readback and local linking. Live server execution and physical-device verification remain pending; see [BACKEND_SYNC](BACKEND_SYNC.md).
 
 Feedback ingest uses a separate server key and is not part of catch save. Never embed that key in the app bundle or GitHub source.
