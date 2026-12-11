@@ -89,7 +89,7 @@ struct CatchComposerView: View {
                         .accessibilityIdentifier("save-catch")
                 }
             }
-            .task(perform: loadSpecies)
+            .task { loadSpecies() }
             .alert("鱼获已保存", isPresented: confirmationAlertPresented) {
                 Button("完成") { dismiss() }
             } message: {

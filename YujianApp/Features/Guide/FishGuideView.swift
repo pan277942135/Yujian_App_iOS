@@ -47,7 +47,7 @@ struct FishGuideView: View {
             }
             .navigationTitle("鱼种目录")
             .navigationBarTitleDisplayMode(.inline)
-            .task(perform: loadSpecies)
+            .task { loadSpecies() }
         }
     }
 
