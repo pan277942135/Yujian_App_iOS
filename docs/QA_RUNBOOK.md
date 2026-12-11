@@ -27,4 +27,6 @@ Run Python contract and SHA validation. Review Swift source and XcodeGen YAML. T
 
 ## Current evidence
 
-The model files were copied from the locked upstream checkout and their hashes were checked. The Python contract validator, package tests, XcodeGen generation, xcodebuild, simulator UI tests and iPhone tests remain to be run. The macOS workflow is configured but has not run because the target repository is currently public and the GitHub integration denied the private-visibility update.
+The latest macOS CI run on commit `c6757a2d9177a27e9f31a4c05b61b27bacb99686` passed: [run 48778432197](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48778432197). It built Microsoft ONNX Runtime v1.29.0 from the pinned source commit, installed CocoaPods runtimes, verified model hashes and contracts, passed all 14 Swift domain tests, built the iOS Simulator app, and passed both iPhone Simulator UI tests. The run artifact contains the `.xcresult` bundle and build/test logs.
+
+This CI result does not establish Android/iOS tensor parity, production recognition quality, Vision mask quality, Metal rendering parity, physical iPhone acceptance, or TestFlight delivery. The current model preview is DEBUG-only and its predictions are not persisted. See [the latest runtime integration report](reports/NATIVE_RUNTIME_CI_2026-12-11.md) for status and remaining gates.

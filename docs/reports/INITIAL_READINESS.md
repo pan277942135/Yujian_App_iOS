@@ -1,6 +1,6 @@
 # Initial readiness report
 
-This report records the first native iOS development slice for `YUJIAN_IOS_NATIVE_MIGRATION_GOAL_V1_0`. It is a stage report; the end-to-end migration is not complete.
+This report records the first native iOS development slice for `YUJIAN_IOS_NATIVE_MIGRATION_GOAL_V1_0`, at code commit `2b2d7c65515449a7e8b87b9dcf4fe6f451d0c78c`. It is a historical stage snapshot; the end-to-end migration is not complete. For current progress, see [the runtime integration report](NATIVE_RUNTIME_CI_2026-12-11.md).
 
 | Phase | Status | Evidence or remaining work |
 |---|---|---|
@@ -23,7 +23,7 @@ The working checkout is `/workspace/Yujian_App_iOS`. The latest code-bearing com
 
 The selected environment has no local Xcode, iOS SDK, Simulator, or physical iPhone. Real Apple builds and Simulator UI tests run on GitHub Actions using `macos-15` (Xcode 16.4, Swift 6.1.2, iOS Simulator SDK version recorded in the CI artifact).
 
-## Current CI evidence
+## CI evidence at the time of this initial report
 
 - iOS build and Simulator UI tests: [run 48758532245](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48758532245) — passed on exact SHA `2b2d7c65515449a7e8b87b9dcf4fe6f451d0c78c`; 8 Swift domain tests and 2 UI tests, 0 failures.
 - Standalone model contract validation: [run 48757272611](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48757272611) — passed on exact SHA `4978dbafa2f2d12fa58f125a88d121a14a88904c`.
@@ -39,3 +39,7 @@ The full iOS CI run also executed `sha256sum -c Models/SHA256SUMS` and `scripts/
 - Implement and compare the Metal render path against frozen Android references on a physical iPhone.
 - Collect real-device performance, memory, visual, and product acceptance evidence.
 - Configure Apple signing and App Store Connect before TestFlight distribution.
+
+## Latest follow-up
+
+The runtime integration and successful macOS CI run on commit `c6757a2d9177a27e9f31a4c05b61b27bacb99686` are documented in [NATIVE_RUNTIME_CI_2026-12-11.md](NATIVE_RUNTIME_CI_2026-12-11.md). That follow-up supersedes this snapshot's P3 and CI status while keeping the original stage record intact.
