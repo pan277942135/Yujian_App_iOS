@@ -6,6 +6,7 @@ import YujianDomain
 struct RecognitionView: View {
     @State private var selectedItem: PhotosPickerItem?
     @State private var selectedPhoto: PhotoDraft?
+    @State private var photoLoadAttemptID: UUID?
     @State private var isLoadingPhoto = false
     @State private var showCamera = false
     @State private var showCameraUnavailable = false
@@ -15,6 +16,9 @@ struct RecognitionView: View {
     @State private var isRunningModelPreview = false
     @State private var modelPreview: NativeRecognitionPreviewResult?
     @State private var recognitionRuntime: NativeFishRecognitionRuntime?
+    @State private var activePreviewAttemptID: UUID?
+    @State private var previewTask: Task<Void, Never>?
+    @State private var recordedPreviewFrames: Set<UUID> = []
 
     var body: some View {
         NavigationStack {
@@ -104,12 +108,18 @@ struct RecognitionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: selectedItem) { _, item in
                 guard let item else { return }
-                Task { await loadPhoto(from: item) }
+                cancelModelPreview()
+                let startedAt = Date()
+                let loadAttemptID = UUID()
+                photoLoadAttemptID = loadAttemptID
+                Task { await loadPhoto(from: item, loadAttemptID: loadAttemptID, startedAt: startedAt) }
             }
             .sheet(isPresented: $showCamera) {
                 CameraImagePicker(
                     isPresented: $showCamera,
-                    onImagePicked: acceptPhoto,
+                    onImagePicked: { data in
+                        acceptPhoto(data, pickerStartedAt: Date())
+                    },
                     onFailure: { errorMessage = $0 }
                 )
                 .ignoresSafeArea()
@@ -136,6 +146,7 @@ struct RecognitionView: View {
                 Text(runtimeErrorMessage ?? "请重试。")
             }
             #endif
+            .onDisappear(perform: cancelModelPreview)
         }
     }
 
@@ -169,24 +180,65 @@ struct RecognitionView: View {
     }
 
     @MainActor
-    private func loadPhoto(from item: PhotosPickerItem) async {
+    private func loadPhoto(from item: PhotosPickerItem, loadAttemptID: UUID, startedAt: Date) async {
         isLoadingPhoto = true
-        defer { isLoadingPhoto = false }
+        defer {
+            if photoLoadAttemptID == loadAttemptID {
+                isLoadingPhoto = false
+                photoLoadAttemptID = nil
+            }
+        }
 
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else {
                 throw PhotoLoadError.emptyImage
             }
-            acceptPhoto(data)
+            guard photoLoadAttemptID == loadAttemptID else { return }
+            acceptPhoto(data, pickerStartedAt: startedAt)
         } catch {
-            errorMessage = "无法读取所选照片。请选择另一张图片后重试。"
+            if photoLoadAttemptID == loadAttemptID {
+                errorMessage = "无法读取所选照片。请选择另一张图片后重试。"
+            }
         }
     }
 
-    private func acceptPhoto(_ data: Data) {
-        selectedPhoto = PhotoDraft(data: data)
-        modelPreview = nil
-        runtimeErrorMessage = nil
+    private func acceptPhoto(_ data: Data, pickerStartedAt: Date = Date()) {
+        cancelModelPreview()
+        let preparationAttemptID = UUID()
+        photoLoadAttemptID = preparationAttemptID
+        isLoadingPhoto = true
+        Task {
+            let photo = await Task.detached(priority: .utility) {
+                PhotoDraft(data: data)
+            }.value
+            guard photoLoadAttemptID == preparationAttemptID else { return }
+            let preparedAt = Date()
+            selectedPhoto = photo
+            photoLoadAttemptID = nil
+            isLoadingPhoto = false
+            modelPreview = nil
+            runtimeErrorMessage = nil
+            let context = RecognitionTimingContext(
+                sessionID: photo.id,
+                attemptID: photo.id,
+                imageID: photo.id.uuidString,
+                photoSHA256: photo.imageSHA256
+            )
+            await RecognitionDiagnostics.record(
+                context: context,
+                modelVersion: "IMAGE_INGESTION",
+                stage: .imagePicker,
+                startedAt: pickerStartedAt,
+                endedAt: preparedAt
+            )
+        }
+    }
+
+    private func cancelModelPreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        activePreviewAttemptID = nil
+        isRunningModelPreview = false
     }
 
     #if DEBUG
@@ -199,7 +251,7 @@ struct RecognitionView: View {
                 .font(.subheadline)
                 .foregroundStyle(AppPalette.mistBlueGray)
             Button {
-                Task { await runModelPreview(for: photo) }
+                startModelPreview(for: photo)
             } label: {
                 Label("运行本地检测与分类模型", systemImage: "cpu")
                     .frame(maxWidth: .infinity)
@@ -247,6 +299,18 @@ struct RecognitionView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white, in: RoundedRectangle(cornerRadius: 18))
         .accessibilityIdentifier("model-preview-result")
+        .onAppear {
+            guard recordedPreviewFrames.insert(result.timingContext.attemptID).inserted else { return }
+            Task {
+                await RecognitionDiagnostics.record(
+                    context: result.timingContext,
+                    modelVersion: "\(result.detectorModelVersion)+\(result.classifierModelVersion)",
+                    stage: .resultFirstFrame,
+                    startedAt: result.completedAt,
+                    endedAt: Date()
+                )
+            }
+        }
     }
 
     private var runtimeErrorAlertPresented: Binding<Bool> {
@@ -256,18 +320,79 @@ struct RecognitionView: View {
         )
     }
 
-    private func runModelPreview(for photo: PhotoDraft) async {
+    private func startModelPreview(for photo: PhotoDraft) {
+        cancelModelPreview()
+        let attemptID = UUID()
+        activePreviewAttemptID = attemptID
+        previewTask = Task { await runModelPreview(for: photo, attemptID: attemptID) }
+    }
+
+    private func runModelPreview(for photo: PhotoDraft, attemptID: UUID) async {
+        guard activePreviewAttemptID == attemptID else { return }
         isRunningModelPreview = true
         modelPreview = nil
-        defer { isRunningModelPreview = false }
+        let timingContext = RecognitionTimingContext(
+            sessionID: photo.id,
+            attemptID: attemptID,
+            imageID: photo.id.uuidString,
+            photoSHA256: photo.imageSHA256
+        )
+        defer {
+            if activePreviewAttemptID == attemptID {
+                isRunningModelPreview = false
+                previewTask = nil
+                activePreviewAttemptID = nil
+            }
+        }
         do {
             if recognitionRuntime == nil {
-                recognitionRuntime = try NativeFishRecognitionRuntime()
+                recognitionRuntime = try await Task.detached(priority: .userInitiated) {
+                    try NativeFishRecognitionRuntime()
+                }.value
             }
-            let input = RecognitionPhoto(bytes: photo.data, imageSHA256: photo.imageSHA256)
-            modelPreview = try await recognitionRuntime?.recognize(photo: input)
+            try Task.checkCancellation()
+            let input = RecognitionPhoto(
+                bytes: photo.data,
+                imageID: photo.id.uuidString,
+                imageSHA256: photo.imageSHA256
+            )
+            let attempt = RecognitionAttempt(
+                sessionID: photo.id,
+                attemptID: attemptID,
+                photo: input
+            )
+            guard let recognitionRuntime else { return }
+            let result = try await recognitionRuntime.recognize(attempt: attempt)
+            guard !Task.isCancelled,
+                  activePreviewAttemptID == attemptID,
+                  selectedPhoto?.id == photo.id
+            else {
+                await RecognitionDiagnostics.record(
+                    context: timingContext,
+                    modelVersion: "NATIVE_PIPELINE",
+                    stage: .resultFirstFrame,
+                    startedAt: result.completedAt,
+                    endedAt: Date(),
+                    status: .cancelled,
+                    failureReason: .userCancelled
+                )
+                return
+            }
+            modelPreview = result
         } catch {
-            runtimeErrorMessage = error.localizedDescription
+            if Task.isCancelled || error is CancellationError {
+                await RecognitionDiagnostics.record(
+                    context: timingContext,
+                    modelVersion: "NATIVE_PIPELINE",
+                    stage: .resultFirstFrame,
+                    startedAt: Date(),
+                    endedAt: Date(),
+                    status: .cancelled,
+                    failureReason: .userCancelled
+                )
+            } else if activePreviewAttemptID == attemptID, selectedPhoto?.id == photo.id {
+                runtimeErrorMessage = error.localizedDescription
+            }
         }
     }
 

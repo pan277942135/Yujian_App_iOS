@@ -18,6 +18,7 @@ struct CatchComposerView: View {
     @State private var speciesLoadError: String?
     @State private var saveError: String?
     @State private var saveConfirmation: String?
+    @State private var isSavingCatch = false
 
     init(photo: PhotoDraft?) {
         self.photo = photo
@@ -84,8 +85,8 @@ struct CatchComposerView: View {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { saveCatch() }
-                        .disabled(species.isEmpty || selectedSpeciesKey.isEmpty)
+                    Button("保存") { Task { await saveCatch() } }
+                        .disabled(species.isEmpty || selectedSpeciesKey.isEmpty || isSavingCatch)
                         .accessibilityIdentifier("save-catch")
                 }
             }
@@ -129,7 +130,12 @@ struct CatchComposerView: View {
         }
     }
 
-    private func saveCatch() {
+    @MainActor
+    private func saveCatch() async {
+        guard !isSavingCatch else { return }
+        isSavingCatch = true
+        defer { isSavingCatch = false }
+
         guard let selectedSpecies = species.first(where: { $0.speciesKey == selectedSpeciesKey }) else {
             saveError = "请选择有效鱼种。"
             return
@@ -147,6 +153,15 @@ struct CatchComposerView: View {
         let clientRecordID = UUID().uuidString.lowercased()
         var photoFileName: String?
         var recordWasPersisted = false
+        let timingContext = photo.map {
+            RecognitionTimingContext(
+                sessionID: $0.id,
+                attemptID: UUID(),
+                imageID: $0.id.uuidString,
+                photoSHA256: $0.imageSHA256
+            )
+        }
+        let saveStartedAt = Date()
 
         do {
             if let photo {
@@ -178,7 +193,36 @@ struct CatchComposerView: View {
                 throw error
             }
             recordWasPersisted = true
+            if let timingContext {
+                await RecognitionDiagnostics.record(
+                    context: timingContext,
+                    modelVersion: "MANUAL_ENTRY",
+                    stage: .catchSave,
+                    startedAt: saveStartedAt,
+                    endedAt: Date()
+                )
+            }
+        } catch {
+            if let timingContext {
+                await RecognitionDiagnostics.record(
+                    context: timingContext,
+                    modelVersion: "MANUAL_ENTRY",
+                    stage: .catchSave,
+                    startedAt: saveStartedAt,
+                    endedAt: Date(),
+                    status: .failure,
+                    failureReason: .storageFailed
+                )
+            }
+            saveError = "保存失败。请检查设备存储空间后重试。\n\(error.localizedDescription)"
+            if !recordWasPersisted {
+                CatchPhotoStorage.remove(fileName: photoFileName)
+            }
+            return
+        }
 
+        let readbackStartedAt = Date()
+        do {
             let savedRecords = try modelContext.fetch(FetchDescriptor<SavedFishCatch>())
             guard let savedRecord = savedRecords.first(where: { $0.clientRecordID == clientRecordID }),
                   savedRecord.speciesKey == selectedSpecies.speciesKey,
@@ -191,16 +235,44 @@ struct CatchComposerView: View {
                   savedRecord.location == cleaned(location),
                   savedRecord.story == cleaned(story)
             else {
+                if let timingContext {
+                    await RecognitionDiagnostics.record(
+                        context: timingContext,
+                        modelVersion: "MANUAL_ENTRY",
+                        stage: .catchReadback,
+                        startedAt: readbackStartedAt,
+                        endedAt: Date(),
+                        status: .failure,
+                        failureReason: .readbackMismatch
+                    )
+                }
                 saveError = "记录已提交到本机存储，但回读校验未通过。请先检查鱼获列表。"
                 return
             }
 
+            if let timingContext {
+                await RecognitionDiagnostics.record(
+                    context: timingContext,
+                    modelVersion: "MANUAL_ENTRY",
+                    stage: .catchReadback,
+                    startedAt: readbackStartedAt,
+                    endedAt: Date()
+                )
+            }
             saveConfirmation = "已保存到本机，并完成鱼种、时间和照片标识回读。"
         } catch {
-            saveError = "保存失败。请检查设备存储空间后重试。\n\(error.localizedDescription)"
-            if !recordWasPersisted {
-                CatchPhotoStorage.remove(fileName: photoFileName)
+            if let timingContext {
+                await RecognitionDiagnostics.record(
+                    context: timingContext,
+                    modelVersion: "MANUAL_ENTRY",
+                    stage: .catchReadback,
+                    startedAt: readbackStartedAt,
+                    endedAt: Date(),
+                    status: .failure,
+                    failureReason: .readbackMismatch
+                )
             }
+            saveError = "记录已提交到本机存储，但回读校验失败。请先检查鱼获列表。\n\(error.localizedDescription)"
         }
     }
 

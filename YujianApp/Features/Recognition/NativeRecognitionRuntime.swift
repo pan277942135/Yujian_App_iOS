@@ -40,6 +40,8 @@ struct NativeRecognitionPreviewResult: Sendable {
     let detectorModelSHA256: String
     let classifierModelVersion: String
     let classifierModelSHA256: String
+    let timingContext: RecognitionTimingContext
+    let completedAt: Date
 }
 
 /// Debug-only caller surface for real model output. Release capture UI remains gated on parity.
@@ -66,15 +68,90 @@ actor NativeFishRecognitionRuntime {
         classes = try FishClassCatalog.load().validatedClasses()
     }
 
-    func recognize(photo: RecognitionPhoto) async throws -> NativeRecognitionPreviewResult {
-        let image = try CanonicalRGBImage.decode(photo.bytes)
-        let detections = try await detector.detect(image: image)
+    func recognize(attempt: RecognitionAttempt) async throws -> NativeRecognitionPreviewResult {
+        let timingContext = RecognitionTimingContext(attempt: attempt)
+        let decodeStartedAt = Date()
+        let image: CanonicalRGBImage
+        do {
+            image = try CanonicalRGBImage.decode(attempt.photo.bytes)
+        } catch {
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: "IMAGE_INGESTION",
+                stage: .imageDecode,
+                startedAt: decodeStartedAt,
+                endedAt: Date(),
+                status: .failure,
+                failureReason: .invalidInput
+            )
+            throw error
+        }
+        let decodeEndedAt = Date()
+        await RecognitionDiagnostics.record(
+            context: timingContext,
+            modelVersion: "IMAGE_INGESTION",
+            stage: .imageDecode,
+            startedAt: decodeStartedAt,
+            endedAt: decodeEndedAt
+        )
+        await RecognitionDiagnostics.recordSkipped(
+            context: timingContext,
+            modelVersion: "IMAGE_INGESTION",
+            stage: .exifNormalize,
+            reason: .combinedIntoImageDecode
+        )
+
+        let detections = try await detector.detect(image: image, timingContext: timingContext)
+        let bboxSelectionStartedAt = Date()
         let assessment = FishDetectionQualityGate.assess(detections)
+        await RecognitionDiagnostics.record(
+            context: timingContext,
+            modelVersion: ONNXFishDetector.modelVersion,
+            stage: .bboxSelection,
+            startedAt: bboxSelectionStartedAt,
+            endedAt: Date()
+        )
         guard assessment.isClassifierEligible, let cropBox = assessment.cropBox else {
-            return result(assessment: assessment, predictions: [])
+            await RecognitionDiagnostics.recordSkipped(
+                context: timingContext,
+                modelVersion: TFLiteFishClassifier.modelVersion,
+                stage: .classifierPreprocess,
+                reason: .qualityGateRejected
+            )
+            await RecognitionDiagnostics.recordSkipped(
+                context: timingContext,
+                modelVersion: TFLiteFishClassifier.modelVersion,
+                stage: .classifierInference,
+                reason: .qualityGateRejected
+            )
+            await recordUnimplementedStages(context: timingContext, reason: .featureNotImplemented)
+            return result(assessment: assessment, predictions: [], timingContext: timingContext)
         }
 
-        let predictions = try await classifier.classify(image: image, crop: cropBox)
+        do {
+            try Task.checkCancellation()
+        } catch {
+            await RecognitionDiagnostics.recordSkipped(
+                context: timingContext,
+                modelVersion: TFLiteFishClassifier.modelVersion,
+                stage: .classifierPreprocess,
+                reason: .userCancelled
+            )
+            await RecognitionDiagnostics.recordSkipped(
+                context: timingContext,
+                modelVersion: TFLiteFishClassifier.modelVersion,
+                stage: .classifierInference,
+                reason: .userCancelled
+            )
+            await recordUnimplementedStages(context: timingContext, reason: .userCancelled)
+            throw error
+        }
+
+        let predictions = try await classifier.classify(
+            image: image,
+            crop: cropBox,
+            timingContext: timingContext
+        )
         let localized = predictions.compactMap { prediction -> NativeRecognitionSpeciesPrediction? in
             guard classes.indices.contains(prediction.classIndex) else { return nil }
             let species = classes[prediction.classIndex]
@@ -93,12 +170,14 @@ actor NativeFishRecognitionRuntime {
         guard localized.count == predictions.count else {
             throw NativeRecognitionRuntimeError.invalidRuntimeSchema("classifier class order")
         }
-        return result(assessment: assessment, predictions: localized)
+        await recordUnimplementedStages(context: timingContext, reason: .featureNotImplemented)
+        return result(assessment: assessment, predictions: localized, timingContext: timingContext)
     }
 
     private func result(
         assessment: FishDetectionAssessment,
-        predictions: [NativeRecognitionSpeciesPrediction]
+        predictions: [NativeRecognitionSpeciesPrediction],
+        timingContext: RecognitionTimingContext
     ) -> NativeRecognitionPreviewResult {
         NativeRecognitionPreviewResult(
             assessment: assessment,
@@ -106,8 +185,31 @@ actor NativeFishRecognitionRuntime {
             detectorModelVersion: ONNXFishDetector.modelVersion,
             detectorModelSHA256: ONNXFishDetector.modelSHA256,
             classifierModelVersion: TFLiteFishClassifier.modelVersion,
-            classifierModelSHA256: TFLiteFishClassifier.modelSHA256
+            classifierModelSHA256: TFLiteFishClassifier.modelSHA256,
+            timingContext: timingContext,
+            completedAt: Date()
         )
+    }
+
+    private func recordUnimplementedStages(
+        context: RecognitionTimingContext,
+        reason: RecognitionFailureReason
+    ) async {
+        for stage in [
+            RecognitionStage.visionSegmentation,
+            .maskRestore,
+            .maskQualityGate,
+            .fishPathBuild,
+            .fishPathRender,
+            .resultFormReady,
+        ] {
+            await RecognitionDiagnostics.recordSkipped(
+                context: context,
+                modelVersion: "NOT_IMPLEMENTED",
+                stage: stage,
+                reason: reason
+            )
+        }
     }
 }
 
@@ -143,18 +245,48 @@ private actor ONNXFishDetector: FishDetectorProtocol {
     }
 
     func detect(photo: RecognitionPhoto) async throws -> [FishDetection] {
-        try await detect(image: CanonicalRGBImage.decode(photo.bytes))
+        let context = RecognitionTimingContext(
+            sessionID: UUID(),
+            attemptID: UUID(),
+            imageID: photo.imageID,
+            photoSHA256: photo.imageSHA256
+        )
+        let startedAt = Date()
+        let image: CanonicalRGBImage
+        do {
+            image = try CanonicalRGBImage.decode(photo.bytes)
+        } catch {
+            await RecognitionDiagnostics.record(
+                context: context,
+                modelVersion: "IMAGE_INGESTION",
+                stage: .imageDecode,
+                startedAt: startedAt,
+                endedAt: Date(),
+                status: .failure,
+                failureReason: .invalidInput
+            )
+            throw error
+        }
+        await RecognitionDiagnostics.record(
+            context: context,
+            modelVersion: "IMAGE_INGESTION",
+            stage: .imageDecode,
+            startedAt: startedAt,
+            endedAt: Date()
+        )
+        return try await detect(image: image, timingContext: context)
     }
 
-    func detect(image: CanonicalRGBImage) async throws -> [FishDetection] {
-        let original = try evaluate(image, attempt: .original)
+    func detect(image: CanonicalRGBImage, timingContext: RecognitionTimingContext) async throws -> [FishDetection] {
+        let original = try await evaluate(image, attempt: .original, timingContext: timingContext)
         guard original.assessment.status == .noFish else {
             return original.detections
         }
 
         var recovered: [DetectionEvaluation] = []
         for attempt in [DetectorOrientationAttempt.clockwise90, .counterclockwise90] {
-            let candidate = try evaluate(image, attempt: attempt)
+            try Task.checkCancellation()
+            let candidate = try await evaluate(image, attempt: attempt, timingContext: timingContext)
             recovered.append(candidate)
         }
 
@@ -166,29 +298,84 @@ private actor ONNXFishDetector: FishDetectorProtocol {
 
     private func evaluate(
         _ original: CanonicalRGBImage,
-        attempt: DetectorOrientationAttempt
-    ) throws -> DetectionEvaluation {
+        attempt: DetectorOrientationAttempt,
+        timingContext: RecognitionTimingContext
+    ) async throws -> DetectionEvaluation {
+        let preprocessStartedAt = Date()
         let image = original.rotated(attempt)
         let prepared = image.detectorTensor()
-        let rows = try infer(tensor: prepared.data)
-        let decoded = try YOLOXDetectionDecoder.decode(
-            rows: rows,
-            scale: prepared.scale,
-            sourceWidth: image.width,
-            sourceHeight: image.height
+        await RecognitionDiagnostics.record(
+            context: timingContext,
+            modelVersion: Self.modelVersion,
+            stage: .detectorPreprocess,
+            startedAt: preprocessStartedAt,
+            endedAt: Date()
         )
-        let mapped = decoded.map { detection in
-            FishDetection(
-                confidence: detection.confidence,
-                box: DetectorOrientationRetryPolicy.mapBoxToOriginal(detection.box, from: attempt),
-                className: detection.className
+
+        let inferenceStartedAt = Date()
+        let rows: [[Float]]
+        do {
+            rows = try infer(tensor: prepared.data)
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: Self.modelVersion,
+                stage: .detectorInference,
+                startedAt: inferenceStartedAt,
+                endedAt: Date()
             )
+        } catch {
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: Self.modelVersion,
+                stage: .detectorInference,
+                startedAt: inferenceStartedAt,
+                endedAt: Date(),
+                status: .failure,
+                failureReason: .inferenceFailed
+            )
+            throw error
         }
-        return DetectionEvaluation(
-            detections: mapped,
-            assessment: FishDetectionQualityGate.assess(mapped),
-            attempt: attempt
-        )
+
+        let selectionStartedAt = Date()
+        do {
+            let decoded = try YOLOXDetectionDecoder.decode(
+                rows: rows,
+                scale: prepared.scale,
+                sourceWidth: image.width,
+                sourceHeight: image.height
+            )
+            let mapped = decoded.map { detection in
+                FishDetection(
+                    confidence: detection.confidence,
+                    box: DetectorOrientationRetryPolicy.mapBoxToOriginal(detection.box, from: attempt),
+                    className: detection.className
+                )
+            }
+            let assessment = FishDetectionQualityGate.assess(mapped)
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: Self.modelVersion,
+                stage: .bboxSelection,
+                startedAt: selectionStartedAt,
+                endedAt: Date()
+            )
+            return DetectionEvaluation(
+                detections: mapped,
+                assessment: assessment,
+                attempt: attempt
+            )
+        } catch {
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: Self.modelVersion,
+                stage: .bboxSelection,
+                startedAt: selectionStartedAt,
+                endedAt: Date(),
+                status: .failure,
+                failureReason: .inferenceFailed
+            )
+            throw error
+        }
     }
 
     private func infer(tensor data: Data) throws -> [[Float]] {
@@ -289,49 +476,131 @@ private actor TFLiteFishClassifier: FishClassifierProtocol {
     }
 
     func classify(photo: RecognitionPhoto, crop: NormalizedFishBox) async throws -> [SpeciesPrediction] {
-        try await classify(image: CanonicalRGBImage.decode(photo.bytes), crop: crop)
+        let context = RecognitionTimingContext(
+            sessionID: UUID(),
+            attemptID: UUID(),
+            imageID: photo.imageID,
+            photoSHA256: photo.imageSHA256
+        )
+        let decodeStartedAt = Date()
+        let image: CanonicalRGBImage
+        do {
+            image = try CanonicalRGBImage.decode(photo.bytes)
+        } catch {
+            await RecognitionDiagnostics.record(
+                context: context,
+                modelVersion: "IMAGE_INGESTION",
+                stage: .imageDecode,
+                startedAt: decodeStartedAt,
+                endedAt: Date(),
+                status: .failure,
+                failureReason: .invalidInput
+            )
+            throw error
+        }
+        await RecognitionDiagnostics.record(
+            context: context,
+            modelVersion: "IMAGE_INGESTION",
+            stage: .imageDecode,
+            startedAt: decodeStartedAt,
+            endedAt: Date()
+        )
+        return try await classify(
+            image: image,
+            crop: crop,
+            timingContext: context
+        )
     }
 
-    func classify(image: CanonicalRGBImage, crop: NormalizedFishBox) async throws -> [SpeciesPrediction] {
-        let interpreter = try modelInterpreter()
-        let input = try interpreter.input(at: 0)
-        guard input.name == Self.inputTensorName,
-              input.dataType == .float32,
-              input.shape.dimensions == [1, 3, 224, 224]
-        else {
-            throw NativeRecognitionRuntimeError.invalidRuntimeSchema("TFLite input")
-        }
-
-        let tensorData = try image.classifierTensor(cropBox: crop)
-        try interpreter.copy(tensorData, toInputAt: 0)
-        try interpreter.invoke()
-
-        let output = try interpreter.output(at: 0)
-        guard output.name == Self.outputTensorName,
-              output.dataType == .float32,
-              output.shape.dimensions == [1, 15],
-              output.data.count == 15 * MemoryLayout<Float>.size
-        else {
-            throw NativeRecognitionRuntimeError.invalidRuntimeSchema("TFLite output")
-        }
-        let logits = output.data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-        guard logits.count == 15, logits.allSatisfy(\.isFinite) else {
-            throw NativeRecognitionRuntimeError.invalidTensorData
-        }
-        let maximum = logits.max() ?? 0
-        let exponents = logits.map { exp(Double($0 - maximum)) }
-        let denominator = exponents.reduce(0, +)
-        guard denominator.isFinite, denominator > 0 else {
-            throw NativeRecognitionRuntimeError.invalidTensorData
-        }
-        let classes = try FishClassCatalog.load().validatedClasses()
-        return exponents.enumerated().map { index, value in
-            SpeciesPrediction(
-                classIndex: index,
-                speciesKey: classes[index].speciesKey,
-                confidence: Float(value / denominator)
+    func classify(
+        image: CanonicalRGBImage,
+        crop: NormalizedFishBox,
+        timingContext: RecognitionTimingContext
+    ) async throws -> [SpeciesPrediction] {
+        let preprocessStartedAt = Date()
+        let tensorData: Data
+        do {
+            tensorData = try image.classifierTensor(cropBox: crop)
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: Self.modelVersion,
+                stage: .classifierPreprocess,
+                startedAt: preprocessStartedAt,
+                endedAt: Date()
             )
-        }.sorted { $0.confidence > $1.confidence }.prefix(3).map { $0 }
+        } catch {
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: Self.modelVersion,
+                stage: .classifierPreprocess,
+                startedAt: preprocessStartedAt,
+                endedAt: Date(),
+                status: .failure,
+                failureReason: .invalidInput
+            )
+            throw error
+        }
+
+        let inferenceStartedAt = Date()
+        do {
+            let interpreter = try modelInterpreter()
+            let input = try interpreter.input(at: 0)
+            guard input.name == Self.inputTensorName,
+                  input.dataType == .float32,
+                  input.shape.dimensions == [1, 3, 224, 224]
+            else {
+                throw NativeRecognitionRuntimeError.invalidRuntimeSchema("TFLite input")
+            }
+
+            try interpreter.copy(tensorData, toInputAt: 0)
+            try interpreter.invoke()
+
+            let output = try interpreter.output(at: 0)
+            guard output.name == Self.outputTensorName,
+                  output.dataType == .float32,
+                  output.shape.dimensions == [1, 15],
+                  output.data.count == 15 * MemoryLayout<Float>.size
+            else {
+                throw NativeRecognitionRuntimeError.invalidRuntimeSchema("TFLite output")
+            }
+            let logits = output.data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+            guard logits.count == 15, logits.allSatisfy(\.isFinite) else {
+                throw NativeRecognitionRuntimeError.invalidTensorData
+            }
+            let maximum = logits.max() ?? 0
+            let exponents = logits.map { exp(Double($0 - maximum)) }
+            let denominator = exponents.reduce(0, +)
+            guard denominator.isFinite, denominator > 0 else {
+                throw NativeRecognitionRuntimeError.invalidTensorData
+            }
+            let classes = try FishClassCatalog.load().validatedClasses()
+            let predictions = exponents.enumerated().map { index, value in
+                SpeciesPrediction(
+                    classIndex: index,
+                    speciesKey: classes[index].speciesKey,
+                    confidence: Float(value / denominator)
+                )
+            }.sorted { $0.confidence > $1.confidence }.prefix(3).map { $0 }
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: Self.modelVersion,
+                stage: .classifierInference,
+                startedAt: inferenceStartedAt,
+                endedAt: Date()
+            )
+            return predictions
+        } catch {
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: Self.modelVersion,
+                stage: .classifierInference,
+                startedAt: inferenceStartedAt,
+                endedAt: Date(),
+                status: .failure,
+                failureReason: .inferenceFailed
+            )
+            throw error
+        }
     }
 
     private func modelInterpreter() throws -> Interpreter {

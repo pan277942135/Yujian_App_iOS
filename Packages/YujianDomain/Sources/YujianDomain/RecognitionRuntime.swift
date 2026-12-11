@@ -2,10 +2,12 @@ import Foundation
 
 public struct RecognitionPhoto: Sendable, Equatable {
     public let bytes: Data
+    public let imageID: String
     public let imageSHA256: String
 
-    public init(bytes: Data, imageSHA256: String) {
+    public init(bytes: Data, imageID: String = UUID().uuidString, imageSHA256: String) {
         self.bytes = bytes
+        self.imageID = imageID
         self.imageSHA256 = imageSHA256
     }
 }
@@ -92,6 +94,8 @@ public enum RecognitionFailureReason: String, Codable, Sendable {
     case userCancelled = "USER_CANCELLED"
     case storageFailed = "STORAGE_FAILED"
     case readbackMismatch = "READBACK_MISMATCH"
+    case combinedIntoImageDecode = "COMBINED_INTO_IMAGE_DECODE"
+    case featureNotImplemented = "FEATURE_NOT_IMPLEMENTED"
 }
 
 public struct RecognitionTimingRecord: Codable, Equatable, Sendable {

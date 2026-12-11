@@ -18,6 +18,6 @@ The domain includes the source DET_FISH output-row decoder, inverse letterbox ma
 
 - `YujianSegmentation` for Vision seed-box requests, mask restoration and mask quality gates.
 - `YujianRenderer` for a Metal render pipeline and one FishPath geometry source.
-- `YujianDiagnostics` for session-correlated JSONL timing and privacy-safe error reporting.
+- `YujianDiagnostics` as a reusable diagnostics module. The current app has a photo-free JSONL recorder wired into DEBUG model preview and photo-backed manual catch save/readback; it is not yet a reusable package or wired into a production recognition result flow.
 
 These packages are not created as empty directories. Implement them when their API contracts and Apple SDK verification are ready.

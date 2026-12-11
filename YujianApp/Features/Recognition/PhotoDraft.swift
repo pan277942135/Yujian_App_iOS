@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 
-struct PhotoDraft: Identifiable {
+struct PhotoDraft: Identifiable, Sendable {
     let id: UUID
     let data: Data
     let imageSHA256: String
