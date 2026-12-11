@@ -1,0 +1,23 @@
+# iOS architecture
+
+## Current targets
+
+`YujianApp` owns native navigation, camera/photo selection, SwiftData persistence and presentation. `Packages/YujianDomain` owns stable fish IDs, model-index mapping, recognition status values, normalized box geometry and the attempt/timing contracts. `Models/` stores selected source binaries and their contracts separately from app UI code.
+
+The first executable feature slice supports four tabs: Home, Recognition, Fish Guide and My Catches. The manual catch path persists the selected local `species_key`, optional server `species_id`, date, optional measurements, location, story and photo SHA. The server ID remains empty until the backend fish catalog maps the local key. Photo bytes remain in the app's Application Support container. A save is reported as successful only after SwiftData saves and a readback confirms the record fields.
+
+## Recognition boundary
+
+The copied model binaries are not currently included in the app bundle or executed. Runtime adapters must implement `FishDetectorProtocol`, `FishClassifierProtocol` and `FishSegmenterProtocol`. Their first implementations need measured parity against the locked Android outputs before the capture screen can enable recognition.
+
+The domain quality gate only permits classification for one strong, sufficiently large fish whose box stays inside the configured edge margin. Multiple, weak, incomplete and small-fish statuses remain explicit. The current UI has no recognition result path and cannot mistake manual species entry for a model prediction.
+
+## Planned native packages
+
+- `YujianRecognition` for image normalization, ONNX Runtime detection, TFLite classification and source/model parity.
+- `YujianSegmentation` for Vision seed-box requests, mask restoration and mask quality gates.
+- `YujianRenderer` for a Metal render pipeline and one FishPath geometry source.
+- `YujianData` for Keychain auth, fish knowledge, local-first catch sync and server readback.
+- `YujianDiagnostics` for session-correlated JSONL timing and privacy-safe error reporting.
+
+These packages are not created as empty directories. Implement them when their API contracts and Apple SDK verification are ready.

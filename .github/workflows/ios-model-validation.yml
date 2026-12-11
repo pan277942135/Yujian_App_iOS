@@ -1,0 +1,31 @@
+name: iOS model contract validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Models/**"
+      - "Packages/YujianDomain/Sources/YujianDomain/Resources/**"
+      - "scripts/validate_model_contracts.py"
+      - ".github/workflows/ios-model-validation.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Models/**"
+      - "Packages/YujianDomain/Sources/YujianDomain/Resources/**"
+      - "scripts/validate_model_contracts.py"
+      - ".github/workflows/ios-model-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  model-contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify model bytes
+        run: sha256sum -c Models/SHA256SUMS
+      - name: Validate release and preprocessing contracts
+        run: python3 scripts/validate_model_contracts.py

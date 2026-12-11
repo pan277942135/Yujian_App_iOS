@@ -1,0 +1,28 @@
+# Xcode
+DerivedData/
+YujianApp.xcodeproj/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.xcarchive/
+*.xcresult/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+__pycache__/
+*.py[cod]
+
+# Local build and signing configuration
+Config/Local.xcconfig
+*.p12
+*.mobileprovision
+AuthKey_*.p8
+
+# Local photos and generated QA evidence
+Evidence/
+UserPhotos/

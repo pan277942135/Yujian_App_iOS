@@ -1,0 +1,46 @@
+# 渔见 AI for iOS
+
+原生 iPhone 应用工程，目标技术栈为 Swift 6、SwiftUI、Vision、Core ML、Metal、AVFoundation、PhotosUI 和 Swift Concurrency。当前首轮已实现导航、照片采集、鱼种目录和离线鱼获记录；Vision/模型推理、Core ML/Metal 运行时仍未接入。Android Main 与后端只作为经过版本锁定的产品、模型和 API 合同来源。
+
+## 开发环境
+
+- macOS 15 或更新版本
+- Xcode 16.4 或更新版本，iOS 17 SDK 部署目标
+- Swift 6
+- XcodeGen
+
+Linux 云实例可维护源码、模型合同和 GitHub Actions，但没有 Apple SDK，不能在本机编译或运行 iOS Simulator。`main` 上的 macOS 工作流负责实际 iOS 构建和模拟器 UI 测试。
+
+## 本地构建
+
+```sh
+brew install xcodegen
+sha256sum -c Models/SHA256SUMS
+python3 scripts/validate_model_contracts.py
+xcodegen generate --spec project.yml
+swift test --package-path Packages/YujianDomain
+xcodebuild -project YujianApp.xcodeproj -scheme YujianApp \
+  -destination 'generic/platform=iOS Simulator' \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+运行 UI 测试时，先从 `xcrun simctl list devices available` 选择已安装的 iPhone Simulator，再将其 UDID 传给 `xcodebuild test -destination 'platform=iOS Simulator,id=<UDID>'`。
+
+## 当前工作范围
+
+- 已审计 Android Main 与后端 Main，并锁定源 SHA，见 [SOURCE_LOCK](docs/SOURCE_LOCK.md)。
+- 已迁移 DET_FISH v0.3、MODEL_CROP_M1 v0.2 的模型文件和合同，保留模型字节 SHA256。
+- 首轮实现原生首页、导航、相机和相册取图、15 类模型目录、手动鱼获表单，以及本地保存和回读。
+- 自动识别运行时尚未接入。拍照不会产生模拟鱼种、框或 Mask。Vision、模型推理、Metal 渲染、后端同步和真机验收按 [阶段状态](docs/reports/INITIAL_READINESS.md) 继续推进。
+
+## 产品与数据原则
+
+- 模型类别索引、本地 `species_key` 和后端稳定 `species_id` 分开保存。离线手动记录暂存本地键，服务端 ID 留空，等待后端鱼种目录映射。
+- 候选检测框不能当作鱼体轮廓，模型未运行时不生成预测。
+- 用户鱼照保存在 App 沙盒。不会写进源码、测试快照或 CI 工件。
+- 用户鱼获先在设备本地保存并回读。需要登录和联网时，再按后端合同增加同步。
+- `Models/SHA256SUMS` 校验模型二进制。更新模型时先审阅新的上游 Main、合同、字节哈希和使用权。
+
+## 隐私与授权
+
+目标仓库应保持私有。当前 GitHub 仓库设置需要仓库所有者在设置中改为私有后，才能安全发布本地提交。模型文件的源仓库没有声明 SPDX 许可证，当前按所有者授权用于私有工程开发记录，外部分发授权仍需单独确认。

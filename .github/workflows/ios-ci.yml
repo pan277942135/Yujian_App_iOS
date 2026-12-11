@@ -1,0 +1,61 @@
+name: iOS build and simulator tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record Apple toolchain versions
+        run: |
+          mkdir -p artifacts
+          xcodebuild -version | tee artifacts/xcode-version.txt
+          swift --version | tee artifacts/swift-version.txt
+          xcrun --sdk iphonesimulator --show-sdk-version | tee artifacts/ios-simulator-sdk-version.txt
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+      - name: Verify model assets and contracts
+        run: |
+          sha256sum -c Models/SHA256SUMS
+          python3 scripts/validate_model_contracts.py
+      - name: Run Swift domain tests
+        run: swift test --package-path Packages/YujianDomain
+      - name: Build iOS Simulator app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project YujianApp.xcodeproj \
+            -scheme YujianApp \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee artifacts/ios-build.log
+      - name: Run iPhone Simulator UI tests
+        run: |
+          set -o pipefail
+          DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for group in d.values() for x in group if x["isAvailable"] and x["name"].startswith("iPhone")))')"
+          xcodebuild \
+            -project YujianApp.xcodeproj \
+            -scheme YujianApp \
+            -destination "platform=iOS Simulator,id=${DEVICE_ID}" \
+            -resultBundlePath artifacts/YujianApp.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            test | tee artifacts/ios-ui-tests.log
+      - name: Save build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ci-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: warn

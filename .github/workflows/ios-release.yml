@@ -1,0 +1,49 @@
+name: iOS unsigned archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record exact source and Apple toolchain
+        run: |
+          mkdir -p artifacts
+          printf '%s\n' "$GITHUB_SHA" > artifacts/source-sha.txt
+          xcodebuild -version | tee artifacts/xcode-version.txt
+          swift --version | tee artifacts/swift-version.txt
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+      - name: Validate model assets
+        run: |
+          sha256sum -c Models/SHA256SUMS
+          python3 scripts/validate_model_contracts.py
+      - name: Run domain tests
+        run: swift test --package-path Packages/YujianDomain
+      - name: Create unsigned iOS archive
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project YujianApp.xcodeproj \
+            -scheme YujianApp \
+            -destination 'generic/platform=iOS' \
+            -archivePath artifacts/YujianApp.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            archive | tee artifacts/archive.log
+          ditto -c -k --sequesterRsrc --keepParent artifacts/YujianApp.xcarchive artifacts/YujianApp-unsigned.xcarchive.zip
+          shasum -a 256 artifacts/YujianApp-unsigned.xcarchive.zip > artifacts/YujianApp-unsigned.xcarchive.zip.sha256
+      - name: Upload unsigned archive evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-archive-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error

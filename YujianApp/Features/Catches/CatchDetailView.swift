@@ -1,0 +1,71 @@
+import SwiftUI
+import UIKit
+
+struct CatchDetailView: View {
+    let record: SavedFishCatch
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let fileURL = CatchPhotoStorage.fileURL(for: record.imageFileName),
+                   let image = UIImage(contentsOfFile: fileURL.path) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(record.speciesName)
+                        .font(.largeTitle.weight(.semibold))
+                        .foregroundStyle(AppPalette.deepLake)
+                    Text(record.speciesID.map { "服务端鱼种 ID · \($0)" } ?? "本地鱼种目录 · \(record.speciesKey)")
+                        .font(.subheadline)
+                        .foregroundStyle(AppPalette.mistBlueGray)
+                    Text("手动记录")
+                        .font(.caption)
+                        .foregroundStyle(AppPalette.warmGold)
+                    Text(record.capturedAt.formatted(date: .long, time: .shortened))
+                        .font(.subheadline)
+                        .foregroundStyle(AppPalette.mistBlueGray)
+                }
+
+                if let length = record.lengthCentimeters {
+                    detailRow("长度", value: "\(length.formatted()) 厘米")
+                }
+                if let weight = record.weightKilograms {
+                    detailRow("重量", value: "\(weight.formatted()) 千克")
+                }
+                if let location = record.location {
+                    detailRow("地点", value: location)
+                }
+                if let story = record.story {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("钓获故事")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AppPalette.mistBlueGray)
+                        Text(story)
+                            .font(.body)
+                            .foregroundStyle(AppPalette.deepLake)
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .background(AppPalette.lakeWhite)
+        .navigationTitle("鱼获详情")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func detailRow(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+                .foregroundStyle(AppPalette.mistBlueGray)
+            Spacer()
+            Text(value)
+                .foregroundStyle(AppPalette.deepLake)
+        }
+        .font(.body)
+    }
+}

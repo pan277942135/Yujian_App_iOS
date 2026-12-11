@@ -1,0 +1,45 @@
+# Source lock
+
+These revisions were read from the upstream `main` refs on 2026-12-11. GitHub returned the same SHAs for `git ls-remote` and the shallow local checkouts.
+
+| Source | Repository | `main` commit | Use |
+|---|---|---|---|
+| Android product | `pan277942135/Yujian_App_Aistudio` | `a0bf3eb481e988f2977f41f484a22c77470d0c0c` | Model binaries and contracts, recognition business rules, visual references, catch entry behavior |
+| Backend and model factory | `pan277942135/Yujian` | `e73891d25f5dafb63fe08e2c1e2bd5a388961dc8` | Fish knowledge, account and fish-catch APIs, release contracts |
+
+## Android module audit
+
+The eight Gradle modules named in the migration request were checked at the locked commit.
+
+| Android module | Current responsibility | iOS boundary |
+|---|---|---|
+| `recognition-domain` | JVM recognition states, normalized fish boxes, image geometry | `Packages/YujianDomain` |
+| `recognition-runtime` | Recognition presentation and waterlight state, gates, timing, attempt identity | Domain contracts first, then native Swift actors and observability |
+| `application-core` | ONNX/TFLite inference, model contracts, auth, catches, fish knowledge, diagnostics | `YujianRecognition`, `YujianData`, `YujianDiagnostics` after runtime validation |
+| `waterlight-renderer` | Compose/OpenGL Orb, waterlight, caustics, particles and path effects | `YujianRenderer` with new MSL shaders, not copied AGSL |
+| `recognition-ui` | Home, capture, shared recognition UI and fish-photo presentation | Native SwiftUI feature views |
+| `recognition-result-components` | Result form, species selector, issue handling, location picker and reveal components | Native SwiftUI result components |
+| `recognition-result-ui` | Recognition-result screen orchestration and delivery | Native result flow with mask-independent first frame |
+| `app` | Android activity, Compose navigation, CameraX/Photos, storage and app wiring | `YujianApp` SwiftUI app target |
+
+## Model assets audited
+
+- DET_FISH v0.3 source binary SHA-256 `98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1`, 3,753,998 bytes. ONNX YOLOX Nano, 416 input.
+- MODEL_CROP_M1 v0.2 source binary SHA-256 `29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18`, 6,244,908 bytes. TFLite, release `mobile-model-v0.2`, dataset `DS_M1_v1.1`.
+- Class-map SHA-256 `dcf7ef7b85e7a88fda6669cf5681e41413755a73d4367c2c90a5d5861bc95d5e`.
+- Tensor contract SHA-256 `78f74bd1deddfb4815e2a80db7ae83774abc10be4e68b822902172ed91c9fd1b`.
+- Preprocessing SHA-256 `8c29aef708d7dfb5b51642210781fd2723778ea76f284d7e6a40581cefdbc750`.
+
+The source confirms 15 classes, float32 NCHW `[1,3,224,224]` input, float32 `[1,15]` logits, RGB letterbox preprocessing, 0.15 crop expansion, padding `[124,116,104]`, mean `[0.485,0.456,0.406]`, and standard deviation `[0.229,0.224,0.225]`. `Models/ASSET_PROVENANCE.md` records source paths and license state.
+
+## Backend audit
+
+Backend docs `PROJECT_GUIDE.md`, `CURRENT_ARCHITECTURE.md`, `MODEL_PUBLISH_RUNBOOK.md`, and the actual API routers were reviewed at the locked backend commit. The iOS client should use `GET /api/v1/fish/species` and `GET /api/v1/fish/species/{species_id}/detail` for published fish knowledge. Account login is `POST /api/v1/auth/login`. Catch photos use authenticated `POST /api/v1/catches/upload-image`, then authenticated `POST /api/v1/catches`. Catch create includes `client_record_id`, and the API provides `GET /api/v1/catches/by-client-record/{client_record_id}` for retry and readback. `GET /api/v1/catches` and `/statistics` support the archive.
+
+The backend also exposes `POST /api/feedback/ingest` as a multipart app-feedback endpoint. It requires `source_event_id`, `feedback_type` and an image, accepts optional model/prediction/correction fields, and enforces a 15 MB image limit. The backend architecture document describes this as an ingest-key endpoint; its deployed authentication must be confirmed before adding a client. Fish-knowledge GET routes are public reads; catch and account routes require the user bearer token. No service or ingest key is embedded in the iOS project.
+
+Catch creation requires the user bearer token. The token belongs in Keychain when remote sync is implemented. No backend endpoint, service credential, or user token is embedded in this initial build. The endpoint was not called during this audit.
+
+## Design source
+
+The Android `design/system/core_visual_v1/reference/reference_manifest.json` freezes six app screens, including the empty home, recognition result, catch detail, archive, and fish guide. The empty-home image itself is a reference and is not used as an app screen. The app uses the separately documented Morning Lake background master as a native image layer and records its SHA in `Models/ASSET_PROVENANCE.md`.
