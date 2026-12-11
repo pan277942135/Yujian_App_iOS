@@ -42,4 +42,4 @@ The full iOS CI run also executed `sha256sum -c Models/SHA256SUMS` and `scripts/
 
 ## Latest follow-up
 
-The runtime integration and successful macOS CI run on commit `c6757a2d9177a27e9f31a4c05b61b27bacb99686` are documented in [NATIVE_RUNTIME_CI_2026-12-11.md](NATIVE_RUNTIME_CI_2026-12-11.md). That follow-up supersedes this snapshot's P3 and CI status while keeping the original stage record intact.
+The runtime integration, privacy-safe timing wiring, and successful macOS CI run on exact code commit `65e02ffe0d560f92abffffd7895cc258fb0ac8cc` (run `48794223909`) are documented in [NATIVE_RUNTIME_CI_2026-12-11.md](NATIVE_RUNTIME_CI_2026-12-11.md). That follow-up supersedes this snapshot's P3, P6, and CI status while keeping the original stage record intact.

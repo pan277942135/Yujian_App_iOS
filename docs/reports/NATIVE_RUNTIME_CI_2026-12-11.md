@@ -2,9 +2,7 @@
 
 ## Current code and validation
 
-The latest code commit is `65e02ffe0d560f92abffffd7895cc258fb0ac8cc` on `main`. Its macOS CI run [48794223909](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48794223909) is in progress. The macOS runner has completed checkout, toolchain recording, XcodeGen/CocoaPods setup, and Xcode project generation; it is currently building Microsoft ONNX Runtime from its pinned source. Do not treat this commit as Apple-build validated until that run completes.
-
-The preceding exact code commit `c6757a2d9177a27e9f31a4c05b61b27bacb99686` passed macOS CI run [48778432197](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48778432197):
+The latest code commit `65e02ffe0d560f92abffffd7895cc258fb0ac8cc` passed macOS CI run [48794223909](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48794223909) on 2026-12-11. The full run completed successfully on Xcode 16.4, Swift 6.1.2, and iOS Simulator SDK 18.5:
 
 - Microsoft ONNX Runtime v1.29.0 built from pinned commit `2e2543fbe9fae542f921d47a72d21d5a4ef0b710` for iPhone device arm64 and Simulator arm64/x86_64.
 - CocoaPods installed ONNX Runtime Objective-C 1.29.0 and TensorFlowLiteSwift 2.17.0.
@@ -13,7 +11,7 @@ The preceding exact code commit `c6757a2d9177a27e9f31a4c05b61b27bacb99686` passe
 - iOS Simulator app build: succeeded.
 - iPhone Simulator UI tests: 2 passed, 0 failed.
 
-The successful run artifact contains the `.xcresult` bundle and build/test logs. Its generated `Podfile.lock` records absolute runner temporary paths for locally built ONNX pods, so it is evidence only and is not a portable repository lockfile.
+The run artifact contains the `.xcresult` bundle, build/test logs, and generated `Podfile.lock`. The lockfile records absolute runner temporary paths for locally built ONNX pods, so it is evidence only and is not a portable repository lockfile. The earlier successful run on code commit `c6757a2d9177a27e9f31a4c05b61b27bacb99686` is [run 48778432197](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48778432197).
 
 On the current Cloud Linux host, `sha256sum -c Models/SHA256SUMS`, `python3 scripts/validate_model_contracts.py`, and `git diff --check` passed. The host has no Swift compiler, Xcode, iOS SDK, Simulator, camera, or iPhone.
 
@@ -21,7 +19,7 @@ On the current Cloud Linux host, `sha256sum -c Models/SHA256SUMS`, `python3 scri
 
 The iOS app has ONNX detector and TFLite classifier adapters with model hash checks, input/output schema checks, the domain quality gate, and a DEBUG-only experimental preview. The preview is not a production recognition flow; predictions are not persisted. Android uses TFLite 2.16.1 while iOS uses 2.17.0, so cross-runtime parity is not established.
 
-Commit `65e02ff` wires privacy-safe JSONL timing into photo intake, image decode, detector preprocessing/inference, BBOX selection, classifier preprocessing/inference, result first frame, and photo-backed manual catch save/readback. Unimplemented Vision, mask, FishPath, and production-result stages are recorded as skipped. CI compilation and actual iPhone measurements are still pending. No performance budget, peak-memory result, Instruments capture, or ten-cycle device run is claimed.
+Commit `65e02ff` wires privacy-safe JSONL timing into photo intake, image decode, detector preprocessing/inference, BBOX selection, classifier preprocessing/inference, result first frame, and photo-backed manual catch save/readback. The latest macOS CI compiled this code successfully. Unimplemented Vision, mask, FishPath, and production-result stages are recorded as skipped. Actual iPhone measurements remain pending. No performance budget, peak-memory result, Instruments capture, or ten-cycle device run is claimed.
 
 ## Migration status snapshot
 
@@ -34,7 +32,7 @@ Commit `65e02ff` wires privacy-safe JSONL timing into photo intake, image decode
 | Vision mask | `BLOCKED` | Seed-box work needs an iOS 27 SDK, compatible iPhone, and reviewed mask data. |
 | Metal rendering | `NOT_STARTED` | Work remains gated on recognition and mask evidence. |
 | Performance and memory | `PARTIAL` | Timing events are wired; device measurements, Instruments capture, and ten-cycle memory evidence are pending. |
-| Automated validation | `IN_PROGRESS` | Earlier exact code SHA passed macOS CI; run 48794223909 is validating `65e02ff`. |
+| Automated validation | `PARTIAL` | Exact code SHA `65e02ff` passed run 48794223909; model parity, Vision, Metal, and physical-device tests are outside this CI. |
 | iPhone acceptance | `DEVICE_QA_PENDING_USER` | See [the device QA runbook](../DEVICE_QA_RUNBOOK.md); no user device evidence has been supplied. |
 | TestFlight | `BLOCKED` | Apple Developer, App Store Connect, Team ID, and signing setup are absent. |
 

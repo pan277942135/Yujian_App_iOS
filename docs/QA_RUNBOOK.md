@@ -29,8 +29,8 @@ Run Python contract and SHA validation. Review Swift source and XcodeGen YAML. T
 
 ## Current evidence
 
-The latest code commit `65e02ffe0d560f92abffffd7895cc258fb0ac8cc` is being validated in [macOS CI run 48794223909](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48794223909). The run has generated the Xcode project and is building the pinned ONNX Runtime source; it is not yet a pass.
+The latest code commit `65e02ffe0d560f92abffffd7895cc258fb0ac8cc` passed [macOS CI run 48794223909](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48794223909): it built ONNX Runtime v1.29.0 from the pinned source, installed both iOS runtimes, validated model hashes/contracts, passed all 14 Swift domain tests, built the iOS Simulator app, and passed both iPhone Simulator UI tests. The run artifact contains the `.xcresult` bundle and build/test logs.
 
-The preceding macOS CI run on commit `c6757a2d9177a27e9f31a4c05b61b27bacb99686` passed: [run 48778432197](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48778432197). It built Microsoft ONNX Runtime v1.29.0 from the pinned source commit, installed CocoaPods runtimes, verified model hashes and contracts, passed all 14 Swift domain tests, built the iOS Simulator app, and passed both iPhone Simulator UI tests. The run artifact contains the `.xcresult` bundle and build/test logs.
+An earlier exact-code CI run on `c6757a2d9177a27e9f31a4c05b61b27bacb99686` also passed: [run 48778432197](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48778432197).
 
 This CI result does not establish Android/iOS tensor parity, production recognition quality, Vision mask quality, Metal rendering parity, physical iPhone acceptance, or TestFlight delivery. The current model preview is DEBUG-only and its predictions are not persisted. See [the latest runtime integration report](reports/NATIVE_RUNTIME_CI_2026-12-11.md) for status and remaining gates.
