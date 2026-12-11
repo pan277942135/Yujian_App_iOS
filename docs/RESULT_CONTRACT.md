@@ -12,7 +12,7 @@ The fish guide reads the published list and detail APIs, with the locked 15-clas
 
 ## Authenticated account and catch flow
 
-1. `POST /api/v1/auth/login` accepts username and password and returns a bearer token. Save that token in Keychain when account UI is added.
+1. `POST /api/v1/auth/login` accepts username and password and returns a bearer token. The account flow stores it in Keychain and never exposes it in diagnostics.
 2. `POST /api/v1/catches/upload-image` uploads the user's photo under the authenticated account and returns `image_upload_id`.
 3. `POST /api/v1/catches` creates the catch using `image_upload_id`, `species_id`, `species_name`, confidence, model version, optional detector/classifier result, captured time, length, weight, location, story and `client_record_id`.
 4. `GET /api/v1/catches/by-client-record/{client_record_id}` reconciles retries. `GET /api/v1/catches/{catch_id}` and `GET /api/v1/catches` read saved catches.
