@@ -4,6 +4,16 @@ import YujianDomain
 struct FishGuideView: View {
     @State private var species: [ModelSpecies] = []
     @State private var loadError: String?
+    @State private var searchText = ""
+
+    private var filteredSpecies: [ModelSpecies] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return species }
+        return species.filter {
+            $0.commonNameZh.localizedStandardContains(query) ||
+                $0.speciesKey.localizedStandardContains(query)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -15,38 +25,43 @@ struct FishGuideView: View {
                         description: Text(loadError)
                     )
                 } else {
-                    List(species) { fish in
-                        NavigationLink {
-                            FishSpeciesDetailView(species: fish)
-                        } label: {
-                            HStack(spacing: 14) {
-                                Image(systemName: "fish.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(AppPalette.deepLake)
-                                    .frame(width: 42, height: 42)
-                                    .background(AppPalette.deepLake.opacity(0.08), in: Circle())
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(fish.commonNameZh)
-                                        .font(.headline)
+                    if filteredSpecies.isEmpty {
+                        ContentUnavailableView.search(text: searchText)
+                    } else {
+                        List(filteredSpecies) { fish in
+                            NavigationLink {
+                                FishSpeciesDetailView(species: fish)
+                            } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: "fish.fill")
+                                        .font(.title3)
                                         .foregroundStyle(AppPalette.deepLake)
-                                    Text(fish.speciesKey)
-                                        .font(.caption)
-                                        .foregroundStyle(AppPalette.mistBlueGray)
-                                }
+                                        .frame(width: 42, height: 42)
+                                        .background(AppPalette.deepLake.opacity(0.08), in: Circle())
 
-                                Spacer()
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(fish.commonNameZh)
+                                            .font(.headline)
+                                            .foregroundStyle(AppPalette.deepLake)
+                                        Text(fish.speciesKey)
+                                            .font(.caption)
+                                            .foregroundStyle(AppPalette.mistBlueGray)
+                                    }
+
+                                    Spacer()
+                                }
+                                .padding(.vertical, 5)
                             }
-                            .padding(.vertical, 5)
+                            .listRowBackground(AppPalette.lakeWhite)
                         }
-                        .listRowBackground(AppPalette.lakeWhite)
+                        .scrollContentBackground(.hidden)
+                        .background(AppPalette.lakeWhite)
                     }
-                    .scrollContentBackground(.hidden)
-                    .background(AppPalette.lakeWhite)
                 }
             }
             .navigationTitle("鱼种目录")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: "搜索鱼种名称")
             .task { loadSpecies() }
         }
     }
