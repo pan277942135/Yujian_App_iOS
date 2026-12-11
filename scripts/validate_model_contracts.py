@@ -99,6 +99,7 @@ def main() -> int:
     require(detector_runtime["postprocessing"]["nms_iou"] == 0.45, "detector runtime NMS threshold changed")
     require(detector_runtime["orientation_retry"]["attempts"] == ["ORIGINAL", "CW90", "CCW90"], "detector orientation attempts changed")
     require(detector_runtime["orientation_retry"]["retry_when"] == "NO_FISH", "detector orientation retry gate changed")
+    require(detector_runtime["orientation_retry"]["source_policy_version"] == "DETECTOR_ORIENTATION_RETRY_v2", "detector orientation policy version changed")
     require(pipeline["detector"]["model_family"] == detector_contract["model_family"], "detector family mismatch")
     require(pipeline["detector"]["input_size"] == detector_contract["input_size"], "detector input size mismatch")
     require(pipeline["detector"]["strong_confidence"] == 0.35, "strong detector threshold changed")

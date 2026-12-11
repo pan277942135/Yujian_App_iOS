@@ -119,6 +119,34 @@ final class RecognitionContractsTests: XCTestCase {
         ))
     }
 
+    func testDetectorRetriesRotationsOnlyAfterNoFish() {
+        XCTAssertEqual(
+            DetectorOrientationRetryPolicy.attempts(after: .noFish),
+            [.original, .clockwise90, .counterclockwise90]
+        )
+        XCTAssertEqual(DetectorOrientationRetryPolicy.attempts(after: .ready), [.original])
+        XCTAssertEqual(DetectorOrientationRetryPolicy.attempts(after: .uncertain), [.original])
+    }
+
+    func testDetectorOrientationBoxesMapBackToOriginalCoordinates() {
+        let box = NormalizedFishBox(x1: 0.1, y1: 0.2, x2: 0.7, y2: 0.8)
+
+        let clockwise = DetectorOrientationRetryPolicy.mapBoxToOriginal(box, from: .clockwise90)
+        XCTAssertEqual(clockwise.x1, 0.2, accuracy: 0.000_001)
+        XCTAssertEqual(clockwise.y1, 0.3, accuracy: 0.000_001)
+        XCTAssertEqual(clockwise.x2, 0.8, accuracy: 0.000_001)
+        XCTAssertEqual(clockwise.y2, 0.9, accuracy: 0.000_001)
+
+        let counterclockwise = DetectorOrientationRetryPolicy.mapBoxToOriginal(
+            box,
+            from: .counterclockwise90
+        )
+        XCTAssertEqual(counterclockwise.x1, 0.2, accuracy: 0.000_001)
+        XCTAssertEqual(counterclockwise.y1, 0.1, accuracy: 0.000_001)
+        XCTAssertEqual(counterclockwise.x2, 0.8, accuracy: 0.000_001)
+        XCTAssertEqual(counterclockwise.y2, 0.7, accuracy: 0.000_001)
+    }
+
     func testTimingRecordRejectsInvalidHashAndNegativeDuration() throws {
         let start = Date(timeIntervalSince1970: 100)
 
