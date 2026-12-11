@@ -15,6 +15,9 @@ targets:
       - path: YujianApp
         excludes:
           - Info.plist
+    resources:
+      - path: Models/Detector/fish_detector_yolox_nano_v0_1.onnx
+      - path: Models/Classifier/fish_classifier_v0_2.tflite
     dependencies:
       - package: YujianDomain
     settings:

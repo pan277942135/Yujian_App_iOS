@@ -10,13 +10,12 @@ The fish guide requests the published backend catalog and detail endpoints and f
 
 ## Recognition boundary
 
-The copied model binaries are not currently included in the app bundle or executed. Runtime adapters must implement `FishDetectorProtocol`, `FishClassifierProtocol` and `FishSegmenterProtocol`. Their first implementations need measured parity against the locked Android outputs before the capture screen can enable recognition.
+The copied detector and classifier binaries are included in the app bundle. `ONNXFishDetector` runs the detector with ONNX Runtime Objective-C 1.29.0; `TFLiteFishClassifier` runs the crop classifier with TensorFlowLiteSwift 2.17.0. Both verify the model SHA before creating their native session and check runtime tensor names, shapes, and dtypes. The detector uses the source Android Pillow-compatible 22-bit RGB resampler, BGR NCHW input, top-left letterbox, decoder, NMS, quality gate, and bounded orientation retry. The classifier applies detector-expanded crop geometry, a centered 224 RGB letterbox, ImageNet normalization, and class-order validation.
 
-The domain includes the source DET_FISH output-row decoder, inverse letterbox mapping, confidence calculation, NMS, and the Android orientation retry policy with coordinate restoration. A quality gate only permits classification for one strong, sufficiently large fish whose box stays inside the configured edge margin. Multiple, weak, incomplete and small-fish statuses remain explicit. ONNX/TFLite runtime adapters, image preprocessing and a UI result path are not wired yet; the current UI cannot mistake manual species entry for a model prediction.
+The domain includes the source DET_FISH output-row decoder, inverse letterbox mapping, confidence calculation, NMS, and the Android orientation retry policy with coordinate restoration. A quality gate only permits classification for one strong, sufficiently large fish whose box stays inside the configured edge margin. Multiple, weak, incomplete and small-fish statuses remain explicit. DEBUG builds expose an explicitly experimental model preview. Release recognition and catch persistence do not consume the preview because runtime tensor parity has not been measured. ImageIO downsamples photos larger than 16 MP to a 4096-pixel longest edge; classifier scaling uses Core Graphics filtering, so those inputs still need direct Android comparison.
 
-## Planned native packages
+## Remaining native components
 
-- `YujianRecognition` for image normalization, ONNX Runtime detection, TFLite classification and source/model parity.
 - `YujianSegmentation` for Vision seed-box requests, mask restoration and mask quality gates.
 - `YujianRenderer` for a Metal render pipeline and one FishPath geometry source.
 - `YujianDiagnostics` for session-correlated JSONL timing and privacy-safe error reporting.

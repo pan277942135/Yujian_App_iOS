@@ -1,6 +1,7 @@
 import PhotosUI
 import SwiftUI
 import UIKit
+import YujianDomain
 
 struct RecognitionView: View {
     @State private var selectedItem: PhotosPickerItem?
@@ -10,6 +11,10 @@ struct RecognitionView: View {
     @State private var showCameraUnavailable = false
     @State private var showCatchForm = false
     @State private var errorMessage: String?
+    @State private var runtimeErrorMessage: String?
+    @State private var isRunningModelPreview = false
+    @State private var modelPreview: NativeRecognitionPreviewResult?
+    @State private var recognitionRuntime: NativeFishRecognitionRuntime?
 
     var body: some View {
         NavigationStack {
@@ -56,16 +61,29 @@ struct RecognitionView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("自动识鱼暂不可用")
+                        Text("正式识别尚未开放")
                             .font(.headline)
                             .foregroundStyle(AppPalette.deepLake)
-                        Text("当前版本不会对照片生成鱼种预测。你可以先手动选择鱼种并保存鱼获。")
+                        Text("目前可以手动选择鱼种并保存鱼获。开发构建中的模型联调输出仍等待来源对照。")
                             .font(.subheadline)
                             .foregroundStyle(AppPalette.mistBlueGray)
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 18))
+
+                    #if DEBUG
+                    if let selectedPhoto {
+                        modelPreviewControls(for: selectedPhoto)
+                    }
+                    if isRunningModelPreview {
+                        ProgressView("正在运行本地模型…")
+                            .frame(maxWidth: .infinity)
+                    }
+                    if let modelPreview {
+                        modelPreviewCard(modelPreview)
+                    }
+                    #endif
 
                     if selectedPhoto != nil {
                         Button {
@@ -111,6 +129,13 @@ struct RecognitionView: View {
             } message: {
                 Text(errorMessage ?? "请重试。")
             }
+            #if DEBUG
+            .alert("模型联调失败", isPresented: runtimeErrorAlertPresented) {
+                Button("知道了", role: .cancel) { runtimeErrorMessage = nil }
+            } message: {
+                Text(runtimeErrorMessage ?? "请重试。")
+            }
+            #endif
         }
     }
 
@@ -160,7 +185,103 @@ struct RecognitionView: View {
 
     private func acceptPhoto(_ data: Data) {
         selectedPhoto = PhotoDraft(data: data)
+        modelPreview = nil
+        runtimeErrorMessage = nil
     }
+
+    #if DEBUG
+    private func modelPreviewControls(for photo: PhotoDraft) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("开发模型联调")
+                .font(.headline)
+                .foregroundStyle(AppPalette.deepLake)
+            Text("实验输出尚未完成 Android 张量对照和 iPhone 验收，不会作为正式识别结果或写入鱼获。")
+                .font(.subheadline)
+                .foregroundStyle(AppPalette.mistBlueGray)
+            Button {
+                Task { await runModelPreview(for: photo) }
+            } label: {
+                Label("运行本地检测与分类模型", systemImage: "cpu")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(isRunningModelPreview)
+            .accessibilityIdentifier("run-model-preview")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func modelPreviewCard(_ result: NativeRecognitionPreviewResult) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("实验输出 · 不可作为正式识别")
+                .font(.headline)
+                .foregroundStyle(AppPalette.deepLake)
+            Text("检测状态：\(recognitionStatusText(result.assessment.status))")
+                .font(.subheadline.weight(.semibold))
+            if let detection = result.assessment.primary {
+                Text(String(format: "鱼框置信度：%.1f%%", detection.confidence * 100))
+                    .font(.subheadline)
+            }
+            if result.predictions.isEmpty {
+                Text("当前检测质量门未允许分类。")
+                    .font(.subheadline)
+                    .foregroundStyle(AppPalette.mistBlueGray)
+            } else {
+                ForEach(result.predictions) { prediction in
+                    HStack {
+                        Text("Top \(prediction.classIndex + 1) · \(prediction.commonNameZh)")
+                        Spacer()
+                        Text(String(format: "%.1f%%", prediction.confidence * 100))
+                            .monospacedDigit()
+                    }
+                    .font(.subheadline)
+                }
+            }
+            Text("检测器 \(result.detectorModelVersion) · 分类器 \(result.classifierModelVersion)")
+                .font(.caption)
+                .foregroundStyle(AppPalette.mistBlueGray)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityIdentifier("model-preview-result")
+    }
+
+    private var runtimeErrorAlertPresented: Binding<Bool> {
+        Binding(
+            get: { runtimeErrorMessage != nil },
+            set: { if !$0 { runtimeErrorMessage = nil } }
+        )
+    }
+
+    private func runModelPreview(for photo: PhotoDraft) async {
+        isRunningModelPreview = true
+        modelPreview = nil
+        defer { isRunningModelPreview = false }
+        do {
+            if recognitionRuntime == nil {
+                recognitionRuntime = try NativeFishRecognitionRuntime()
+            }
+            let input = RecognitionPhoto(bytes: photo.data, imageSHA256: photo.imageSHA256)
+            modelPreview = try await recognitionRuntime?.recognize(photo: input)
+        } catch {
+            runtimeErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func recognitionStatusText(_ status: RecognitionStatus) -> String {
+        switch status {
+        case .ready: return "可分类"
+        case .noFish: return "未检测到鱼"
+        case .uncertain: return "检测置信度不足"
+        case .multipleFish: return "检测到多条鱼"
+        case .incompleteFish: return "鱼体靠近照片边缘"
+        case .fishTooSmall: return "鱼体占画面过小"
+        }
+    }
+    #endif
 }
 
 private enum PhotoLoadError: Error {

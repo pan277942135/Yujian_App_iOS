@@ -21,8 +21,12 @@ jobs:
           swift --version | tee artifacts/swift-version.txt
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Install CocoaPods
+        run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
+      - name: Install iOS inference runtimes
+        run: pod install --project-directory=.
       - name: Validate model assets
         run: |
           sha256sum -c Models/SHA256SUMS
@@ -33,7 +37,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild \
-            -project YujianApp.xcodeproj \
+            -workspace YujianApp.xcworkspace \
             -scheme YujianApp \
             -destination 'generic/platform=iOS' \
             -archivePath artifacts/YujianApp.xcarchive \
@@ -45,5 +49,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ios-unsigned-archive-${{ github.sha }}
-          path: artifacts/
+          path: |
+            artifacts/
+            Podfile.lock
           if-no-files-found: error

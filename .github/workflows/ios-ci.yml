@@ -24,8 +24,12 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version | tee artifacts/ios-simulator-sdk-version.txt
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Install CocoaPods
+        run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
+      - name: Install iOS inference runtimes
+        run: pod install --project-directory=.
       - name: Verify model assets and contracts
         run: |
           sha256sum -c Models/SHA256SUMS
@@ -36,7 +40,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild \
-            -project YujianApp.xcodeproj \
+            -workspace YujianApp.xcworkspace \
             -scheme YujianApp \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
@@ -49,7 +53,7 @@ jobs:
           open -a Simulator --args -CurrentDeviceUDID "$DEVICE_ID"
           xcrun simctl bootstatus "$DEVICE_ID" -b
           xcodebuild \
-            -project YujianApp.xcodeproj \
+            -workspace YujianApp.xcworkspace \
             -scheme YujianApp \
             -destination "platform=iOS Simulator,id=${DEVICE_ID}" \
             -parallel-testing-enabled NO \
@@ -62,5 +66,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ios-ci-${{ github.sha }}
-          path: artifacts/
+          path: |
+            artifacts/
+            Podfile.lock
           if-no-files-found: warn

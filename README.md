@@ -1,6 +1,6 @@
 # 渔见 AI for iOS
 
-原生 iPhone 应用工程，目标技术栈为 Swift 6、SwiftUI、Vision、Core ML、Metal、AVFoundation、PhotosUI 和 Swift Concurrency。当前首轮已实现导航、照片采集、鱼种目录和离线鱼获记录；Vision/模型推理、Core ML/Metal 运行时仍未接入。Android Main 与后端只作为经过版本锁定的产品、模型和 API 合同来源。
+原生 iPhone 应用工程，技术栈为 Swift 6、SwiftUI、AVFoundation、PhotosUI、SwiftData 和 Swift Concurrency。导航、照片采集、鱼种目录、鱼获记录、账号登录和按条同步已实现。ONNX Runtime 与 TensorFlow Lite 已接入；真实模型输出目前只在 DEBUG 模型联调区显示，正式识别仍等待 Android 张量对照和真机验收。Android Main 与后端只作为经过版本锁定的产品、模型和 API 合同来源。
 
 ## 开发环境
 
@@ -8,6 +8,9 @@
 - Xcode 16.4 或更新版本，iOS 17 SDK 部署目标
 - Swift 6
 - XcodeGen
+- CocoaPods
+- ONNX Runtime Objective-C 1.29.0
+- TensorFlowLiteSwift 2.17.0（Android 参考版为 2.16.1，尚未做输出 parity 对照）
 
 Linux 云实例可维护源码、模型合同和 GitHub Actions，但没有 Apple SDK，不能在本机编译或运行 iOS Simulator。`main` 上的 macOS 工作流负责实际 iOS 构建和模拟器 UI 测试。
 
@@ -15,11 +18,13 @@ Linux 云实例可维护源码、模型合同和 GitHub Actions，但没有 Appl
 
 ```sh
 brew install xcodegen
+brew install cocoapods
 sha256sum -c Models/SHA256SUMS
 python3 scripts/validate_model_contracts.py
 xcodegen generate --spec project.yml
+pod install --project-directory=.
 swift test --package-path Packages/YujianDomain
-xcodebuild -project YujianApp.xcodeproj -scheme YujianApp \
+xcodebuild -workspace YujianApp.xcworkspace -scheme YujianApp \
   -destination 'generic/platform=iOS Simulator' \
   CODE_SIGNING_ALLOWED=NO build
 ```
@@ -34,7 +39,7 @@ xcodebuild -project YujianApp.xcodeproj -scheme YujianApp \
 - 鱼种目录和鱼获档案支持本地搜索；鱼获可经确认删除，并在本地记录成功删除后清理关联照片。
 - 鱼种目录会读取后端已发布的鱼种与在线详情（特征、习性、垂钓建议、图库、视频和相似鱼种）；网络不可用时回退到 15 类离线模型目录。
 - 鱼获详情提供注册/登录和按条手动同步：登录凭据进入 Keychain，照片只在用户确认同步后上传；服务端按客户端记录 ID 幂等保存并回读，之后才将服务端 ID 写回本机。
-- 自动识别运行时尚未接入。拍照不会产生模拟鱼种、框或 Mask。Vision、模型推理、Metal 渲染、后端同步和真机验收按 [阶段状态](docs/reports/INITIAL_READINESS.md) 继续推进。
+- DEBUG 构建可运行实际 ONNX/TFLite 模型实验，但前处理和运行时输出尚未完成 Android 对照，输出不会作为正式识别或写入鱼获。Release 拍照流程仍不生成预测。Vision 分割、Metal 渲染、设备性能、物理 iPhone 验收和 TestFlight 按 [阶段状态](docs/reports/INITIAL_READINESS.md) 继续推进。
 
 ## 产品与数据原则
 

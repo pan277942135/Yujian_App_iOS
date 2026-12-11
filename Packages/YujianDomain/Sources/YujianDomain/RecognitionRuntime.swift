@@ -28,6 +28,12 @@ public struct SpeciesPrediction: Sendable, Equatable {
     public let classIndex: Int
     public let speciesKey: String
     public let confidence: Float
+
+    public init(classIndex: Int, speciesKey: String, confidence: Float) {
+        self.classIndex = classIndex
+        self.speciesKey = speciesKey
+        self.confidence = confidence
+    }
 }
 
 public struct SegmentationResult: Sendable, Equatable {

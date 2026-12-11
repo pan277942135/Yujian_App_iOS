@@ -36,6 +36,12 @@ Class order is immutable and `species_key` is the stable product identifier. It 
 | 13 | `topmouth_culter` | 翘嘴鲌 |
 | 14 | `yellow_catfish` | 黄骨鱼 |
 
+## iOS runtime integration status
+
+The app bundles ONNX Runtime Objective-C 1.29.0 and TensorFlowLiteSwift 2.17.0 through CocoaPods. The detector runtime matches the Android ONNX Runtime version. The classifier package differs from Android's TFLite 2.16.1 and remains unverified for output parity. Both adapters check frozen model SHA values, tensor names/shapes, and float32 types at runtime. DEBUG builds can invoke the two real model assets for engineering inspection; the preview is not saved or used by the Release capture flow.
+
+The detector input resizer follows the Android implementation's Pillow-compatible 22-bit fixed point contract. The classifier crop uses a Core Graphics filtered draw to simulate Android Canvas scaling. Pixel equality between these platform image renderers has not been measured. ImageIO downsamples source photos above 16 MP to a 4096-pixel longest edge before preprocessing to bound memory use. Treat these as implementation details pending the source parity corpus, not as parity evidence.
+
 ## Runtime decision
 
-The source Android app uses ONNX Runtime Android `1.29.0` and TensorFlow Lite `2.16.1`. Those are reference versions, not a production iOS runtime selection. Evaluate the iOS ONNX CPU baseline and Core ML Execution Provider, plus the TFLite CPU baseline and available delegates, on the same iPhone and test images. Record class parity before selecting optimized providers. Do not convert or replace the released model without a separately measured parity report.
+The source Android app uses ONNX Runtime Android `1.29.0` and TensorFlow Lite `2.16.1`. The current iOS CPU baseline uses ONNX Runtime Objective-C `1.29.0` and TensorFlowLiteSwift `2.17.0`. Evaluate the iOS and Android outputs on the same consented image corpus and physical iPhone. Record class and tensor parity before enabling production capture results or selecting optimized providers. Do not convert or replace the released model without a separately measured parity report.
