@@ -36,6 +36,7 @@ def main() -> int:
     tensor_contract = read_json(MANIFESTS / "tensor_contract.json")
     preprocess_contract = read_json(MANIFESTS / "preprocess_contract_v1.json")
     detector_contract = read_json(MANIFESTS / "detector_release_contract.json")
+    detector_runtime = read_json(MANIFESTS / "detector_runtime_contract.json")
     pipeline = read_json(MANIFESTS / "recognition_pipeline_v1.json")
     classes = read_json(MANIFESTS / "class_map.json")
 
@@ -65,9 +66,39 @@ def main() -> int:
     require(preprocess_contract["normalize"]["color_order"] == "RGB", "classifier color order changed")
 
     detector_file = detector_contract["file"]
+    runtime_onnx = detector_runtime["onnx"]
+    runtime_source = detector_runtime["source"]
     require(sha256(detector_path) == detector_file["sha256"], "detector SHA-256 mismatch")
     require(detector_path.stat().st_size == detector_file["bytes"], "detector byte count mismatch")
     require(detector_contract["model_id"] == "DET_FISH_v0.3", "detector model version mismatch")
+    require(detector_runtime["model_id"] == detector_contract["model_id"], "detector runtime model version mismatch")
+    require(detector_runtime["model_family"] == detector_contract["model_family"], "detector runtime family mismatch")
+    require(runtime_onnx["path"] == detector_file["path"], "detector runtime asset path mismatch")
+    require(runtime_onnx["sha256"] == detector_file["sha256"], "detector runtime SHA-256 mismatch")
+    require(runtime_onnx["bytes"] == detector_file["bytes"], "detector runtime byte count mismatch")
+    require(runtime_source["main_commit"] == "a0bf3eb481e988f2977f41f484a22c77470d0c0c", "detector runtime source revision changed")
+    require(
+        runtime_source["metadata_sha256"]
+        == "91482359627ba909ab9ba42a434d8d7f48090e1339eaef1da9f247aa9f0ccd28",
+        "detector source metadata SHA-256 changed",
+    )
+    require(runtime_source["metadata_bytes"] == 3255235, "detector source metadata byte count changed")
+    require(detector_runtime["training_commit"] == "17271ee37660116b7d23b4693d257a1f422b8824", "detector training commit changed")
+    require(runtime_onnx["input"]["name"] == "images", "detector input tensor name changed")
+    require(runtime_onnx["input"]["shape"] == [1, 3, 416, 416], "detector input tensor shape changed")
+    require(runtime_onnx["input"]["dtype"] == "float32", "detector input tensor dtype changed")
+    require(runtime_onnx["input"]["layout"] == "NCHW", "detector input tensor layout changed")
+    require(runtime_onnx["output"]["shape"] == [1, 3549, 6], "detector output tensor shape changed")
+    require(runtime_onnx["output"]["dtype"] == "float32", "detector output tensor dtype changed")
+    require(runtime_onnx["output"]["coordinates"] == "decoded_xywh_objectness_class_probability", "detector output decode contract changed")
+    require(detector_runtime["preprocessing"]["tensor_color_order"] == "BGR", "detector tensor color order changed")
+    require(detector_runtime["preprocessing"]["resize"] == "letterbox_top_left", "detector resize contract changed")
+    require(detector_runtime["preprocessing"]["fill_value"] == 114, "detector letterbox fill changed")
+    require(detector_runtime["postprocessing"]["confidence"] == "objectness * fish_probability", "detector confidence contract changed")
+    require(detector_runtime["postprocessing"]["candidate_threshold"] == 0.20, "detector candidate threshold changed")
+    require(detector_runtime["postprocessing"]["nms_iou"] == 0.45, "detector runtime NMS threshold changed")
+    require(detector_runtime["orientation_retry"]["attempts"] == ["ORIGINAL", "CW90", "CCW90"], "detector orientation attempts changed")
+    require(detector_runtime["orientation_retry"]["retry_when"] == "NO_FISH", "detector orientation retry gate changed")
     require(pipeline["detector"]["model_family"] == detector_contract["model_family"], "detector family mismatch")
     require(pipeline["detector"]["input_size"] == detector_contract["input_size"], "detector input size mismatch")
     require(pipeline["detector"]["strong_confidence"] == 0.35, "strong detector threshold changed")
@@ -77,7 +108,7 @@ def main() -> int:
     require(pipeline["quality_gate"]["incomplete_edge_margin_ratio"] == 0.015, "edge margin changed")
 
     print("PASS: classifier bytes, release metadata, tensor contract, preprocessing, and class order")
-    print("PASS: detector bytes and recognition pipeline thresholds")
+    print("PASS: detector bytes, tensor schema, preprocessing/postprocessing, and recognition thresholds")
     return 0
 
 

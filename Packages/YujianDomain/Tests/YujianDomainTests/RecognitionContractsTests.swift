@@ -63,6 +63,62 @@ final class RecognitionContractsTests: XCTestCase {
         XCTAssertEqual(crop, PixelCrop(left: 10, top: 40, right: 81, bottom: 181))
     }
 
+    func testYOLOXDecoderAppliesProductConfidenceAndReversesLetterboxScale() throws {
+        let detections = try YOLOXDetectionDecoder.decode(
+            rows: [[208, 100, 100, 50, 0.8, 0.5]],
+            scale: 0.5,
+            sourceWidth: 832,
+            sourceHeight: 416
+        )
+
+        XCTAssertEqual(detections.count, 1)
+        XCTAssertEqual(detections[0].confidence, 0.4, accuracy: 0.000_001)
+        XCTAssertEqual(detections[0].box.x1, Float(316) / 832, accuracy: 0.000_001)
+        XCTAssertEqual(detections[0].box.y1, Float(150) / 416, accuracy: 0.000_001)
+        XCTAssertEqual(detections[0].box.x2, Float(516) / 832, accuracy: 0.000_001)
+        XCTAssertEqual(detections[0].box.y2, Float(250) / 416, accuracy: 0.000_001)
+    }
+
+    func testYOLOXDecoderSuppressesOverlappingBoxesByConfidence() throws {
+        let detections = try YOLOXDetectionDecoder.decode(
+            rows: [
+                [208, 208, 100, 100, 0.9, 1.0],
+                [208, 208, 90, 90, 0.8, 1.0],
+                [40, 40, 20, 20, 0.7, 1.0]
+            ],
+            scale: 1,
+            sourceWidth: 416,
+            sourceHeight: 416
+        )
+
+        XCTAssertEqual(detections.count, 2)
+        XCTAssertEqual(detections.map(\.confidence), [0.9, 0.7])
+    }
+
+    func testYOLOXDecoderDropsWeakMalformedAndNonFiniteRows() throws {
+        let detections = try YOLOXDetectionDecoder.decode(
+            rows: [
+                [208, 208, 100, 100, 0.1, 1.0],
+                [208, 208, 100, 100, 0.9],
+                [Float.nan, 208, 100, 100, 0.9, 1.0]
+            ],
+            scale: 1,
+            sourceWidth: 416,
+            sourceHeight: 416
+        )
+
+        XCTAssertTrue(detections.isEmpty)
+    }
+
+    func testYOLOXDecoderRejectsInvalidScaleAndNMSThreshold() {
+        XCTAssertThrowsError(try YOLOXDetectionDecoder.decode(
+            rows: [], scale: 0, sourceWidth: 416, sourceHeight: 416
+        ))
+        XCTAssertThrowsError(try YOLOXDetectionDecoder.decode(
+            rows: [], scale: 1, sourceWidth: 416, sourceHeight: 416, nmsIoU: 1.1
+        ))
+    }
+
     func testTimingRecordRejectsInvalidHashAndNegativeDuration() throws {
         let start = Date(timeIntervalSince1970: 100)
 

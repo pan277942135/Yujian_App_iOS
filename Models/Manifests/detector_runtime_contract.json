@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "model_id": "DET_FISH_v0.3",
+  "model_family": "YOLOX_NANO",
+  "dataset_version": "DET_DS_v0.3",
+  "training_commit": "17271ee37660116b7d23b4693d257a1f422b8824",
+  "source": {
+    "repository": "pan277942135/Yujian_App_Aistudio",
+    "main_commit": "a0bf3eb481e988f2977f41f484a22c77470d0c0c",
+    "metadata_path": "app/src/main/assets/detector_metadata.json",
+    "metadata_sha256": "91482359627ba909ab9ba42a434d8d7f48090e1339eaef1da9f247aa9f0ccd28",
+    "metadata_bytes": 3255235,
+    "runtime_source_path": "application-core/src/main/java/com/yujian/ai/ai/FishDetectorEngine.kt"
+  },
+  "onnx": {
+    "path": "Models/Detector/fish_detector_yolox_nano_v0_1.onnx",
+    "sha256": "98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1",
+    "bytes": 3753998,
+    "opset": 17,
+    "input": {
+      "name": "images",
+      "shape": [1, 3, 416, 416],
+      "dtype": "float32",
+      "layout": "NCHW"
+    },
+    "output": {
+      "shape": [1, 3549, 6],
+      "dtype": "float32",
+      "row_fields": ["center_x", "center_y", "width", "height", "objectness", "fish_probability"],
+      "box_units": "416_input_pixels",
+      "coordinates": "decoded_xywh_objectness_class_probability"
+    }
+  },
+  "preprocessing": {
+    "source_color_order": "RGB",
+    "tensor_color_order": "BGR",
+    "resize": "letterbox_top_left",
+    "resize_filter": "pillow_compatible_bilinear_22bit_fixed_point",
+    "input_size": 416,
+    "fill_value": 114,
+    "normalization": "none"
+  },
+  "postprocessing": {
+    "confidence": "objectness * fish_probability",
+    "candidate_threshold": 0.2,
+    "nms_iou": 0.45,
+    "nms_order": "descending_confidence"
+  },
+  "orientation_retry": {
+    "attempts": ["ORIGINAL", "CW90", "CCW90"],
+    "retry_when": "NO_FISH",
+    "source_policy_version": "DETECTOR_ORIENTATION_RETRY_v2"
+  }
+}

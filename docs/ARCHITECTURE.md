@@ -10,7 +10,7 @@ The first executable feature slice supports four tabs: Home, Recognition, Fish G
 
 The copied model binaries are not currently included in the app bundle or executed. Runtime adapters must implement `FishDetectorProtocol`, `FishClassifierProtocol` and `FishSegmenterProtocol`. Their first implementations need measured parity against the locked Android outputs before the capture screen can enable recognition.
 
-The domain quality gate only permits classification for one strong, sufficiently large fish whose box stays inside the configured edge margin. Multiple, weak, incomplete and small-fish statuses remain explicit. The current UI has no recognition result path and cannot mistake manual species entry for a model prediction.
+The domain includes the source DET_FISH output-row decoder, inverse letterbox mapping, confidence calculation and NMS, plus a quality gate that only permits classification for one strong, sufficiently large fish whose box stays inside the configured edge margin. Multiple, weak, incomplete and small-fish statuses remain explicit. ONNX/TFLite runtime adapters, image preprocessing and a UI result path are not wired yet; the current UI cannot mistake manual species entry for a model prediction.
 
 ## Planned native packages
 
