@@ -50,6 +50,7 @@ class RecognitionEvidenceValidationTests(unittest.TestCase):
                 "production_mask_admitted": False,
             },
             "vision_seedbox_diagnostics.json": {
+                "schema_version": 1,
                 "status": "SEEDBOX_RUNTIME_MASKS_RETURNED" if vision_mask_returned else "SEEDBOX_ASSET_NOT_READY",
                 "attempt_id": attempt_id,
                 "photo_sha256": "c" * 64,

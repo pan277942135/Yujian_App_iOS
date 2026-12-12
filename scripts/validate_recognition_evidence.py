@@ -112,8 +112,11 @@ def validate(path: Path) -> dict:
         photo_sha = manifest.get("photo_sha256")
         if not isinstance(photo_sha, str) or vision.get("photo_sha256") != photo_sha:
             raise ValueError("Vision diagnostics do not belong to the exported photo")
-        if vision.get("attempt_id", "").lower() != attempt_id.lower():
+        vision_attempt_id = vision.get("attempt_id")
+        if not isinstance(vision_attempt_id, str) or vision_attempt_id.lower() != attempt_id.lower():
             raise ValueError("Vision diagnostics contain a different attempt")
+        if vision.get("schema_version") != 1:
+            raise ValueError("Vision diagnostics schema version is invalid")
         if vision.get("production_mask_admitted") is not False or mask.get("production_mask_admitted") is not False:
             raise ValueError("Vision QA evidence must not admit a production mask")
         if mask.get("bbox_used_as_mask") is not False:
