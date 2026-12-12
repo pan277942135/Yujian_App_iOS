@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   archive:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/yujian-r1-2-v2'
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -19,32 +19,192 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > artifacts/source-sha.txt
           xcodebuild -version | tee artifacts/xcode-version.txt
           swift --version | tee artifacts/swift-version.txt
+          xcrun --sdk iphoneos --show-sdk-version | tee artifacts/iphoneos-sdk-version.txt
+          uname -m | tee artifacts/runner-architecture.txt
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+      - name: Compute ONNX Runtime cache identity
+        id: runtime-key
+        run: |
+          python3 scripts/onnxruntime_cache_key.py "$(xcodebuild -version)" "$(xcrun --sdk iphonesimulator --show-sdk-version)" "$(xcrun --sdk iphoneos --show-sdk-version)" > artifacts/runtime-cache-key.json
+          fingerprint="$(python3 -c 'import json; print(json.load(open("artifacts/runtime-cache-key.json"))["fingerprint"])')"
+          legacy_fingerprint="$(python3 -c 'import json; print(json.load(open("artifacts/runtime-cache-key.json"))["legacy_fingerprint"])')"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "legacy_fingerprint=$legacy_fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore validated ONNX Runtime cache
+        id: runtime-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
+          key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-
+            onnxruntime-ios-${{ steps.runtime-key.outputs.legacy_fingerprint }}-
+      - name: Verify or build ONNX Runtime for iPhoneOS and Simulator
+        run: |
+          scripts/prepare_onnxruntime_ios.sh "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0" "onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}" "onnxruntime-ios-${{ steps.runtime-key.outputs.legacy_fingerprint }}"
+          cp "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0/.yujian-runtime-cache-manifest.json" artifacts/runtime-cache-manifest.json
+      - name: Save verified ONNX Runtime cache
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
+          key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
-      - name: Build ONNX Runtime from official source
-        run: scripts/build_onnxruntime_ios.sh "$RUNNER_TEMP/yujian-onnxruntime-1.29.0" "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0"
       - name: Install iOS inference runtimes
         run: pod install --project-directory=.
+      - name: Record device signing and build preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace YujianApp.xcworkspace -scheme YujianApp -destination 'generic/platform=iOS' -showBuildSettings > artifacts/device-build-settings.raw.txt
+          grep -E '^[[:space:]]+(ARCHS|CODE_SIGNING_ALLOWED|IPHONEOS_DEPLOYMENT_TARGET|PRODUCT_BUNDLE_IDENTIFIER)[[:space:]]*=' artifacts/device-build-settings.raw.txt | sort -u > artifacts/device-build-settings.txt
+          valid_identity_count="$(security find-identity -v -p codesigning 2>/dev/null | tail -n 1 | sed -E 's/^[[:space:]]*([0-9]+) valid identities found\.?$/\1/' || true)"
+          profile_directory="$HOME/Library/MobileDevice/Provisioning Profiles"
+          profile_count=0
+          if [[ -d "$profile_directory" ]]; then
+            profile_count="$(find "$profile_directory" -maxdepth 1 -type f -name '*.mobileprovision' -print | wc -l | tr -d ' ')"
+          fi
+          python3 - "$valid_identity_count" "$profile_count" <<'PY'
+          import json
+          import os
+          import platform
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          raw_identity_count, raw_profile_count = sys.argv[1:]
+          settings = Path("artifacts/device-build-settings.txt").read_text(encoding="utf-8").splitlines()
+          values = {}
+          for line in settings:
+              if "=" in line:
+                  key, value = line.split("=", 1)
+                  values[key.strip()] = value.strip()
+          payload = {
+              "source_sha": os.environ["GITHUB_SHA"],
+              "host_architecture": platform.machine(),
+              "iphoneos_sdk": subprocess.check_output(
+                  ["xcrun", "--sdk", "iphoneos", "--show-sdk-version"], text=True
+              ).strip(),
+              "bundle_id": values.get("PRODUCT_BUNDLE_IDENTIFIER"),
+              "minimum_ios": values.get("IPHONEOS_DEPLOYMENT_TARGET"),
+              "requested_architectures": values.get("ARCHS"),
+              "code_signing_allowed_by_project": values.get("CODE_SIGNING_ALLOWED"),
+              "valid_signing_identity_count": int(raw_identity_count) if raw_identity_count.isdigit() else None,
+              "provisioning_profile_count": int(raw_profile_count) if raw_profile_count.isdigit() else 0,
+              "preflight_classification": "UNSIGNED_DEVICE_BUILD_CONFIGURED",
+          }
+          Path("artifacts/device-preflight.json").write_text(
+              json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(payload, indent=2, sort_keys=True))
+          PY
+          rm -f artifacts/device-build-settings.raw.txt
       - name: Validate model assets
         run: |
           sha256sum -c Models/SHA256SUMS
           python3 scripts/validate_model_contracts.py
       - name: Run domain tests
         run: swift test --package-path Packages/YujianDomain
-      - name: Create unsigned iOS archive
+      - name: Build arm64 Release for iPhoneOS
         run: |
           set -o pipefail
           xcodebuild \
             -workspace YujianApp.xcworkspace \
             -scheme YujianApp \
             -destination 'generic/platform=iOS' \
-            -archivePath artifacts/YujianApp.xcarchive \
+            -configuration Release \
+            -arch arm64 \
+            -derivedDataPath "$RUNNER_TEMP/yujian-ios-device-derived-data" \
+            YUJIAN_SOURCE_SHA="$GITHUB_SHA" \
             CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build | tee artifacts/device-build.log
+      - name: Create unsigned arm64 iOS archive
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace YujianApp.xcworkspace \
+            -scheme YujianApp \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -arch arm64 \
+            -derivedDataPath "$RUNNER_TEMP/yujian-ios-device-derived-data" \
+            -archivePath artifacts/YujianApp.xcarchive \
+            YUJIAN_SOURCE_SHA="$GITHUB_SHA" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
             archive | tee artifacts/archive.log
+      - name: Validate device archive identity and package hashes
+        run: |
+          set -euo pipefail
+          app="artifacts/YujianApp.xcarchive/Products/Applications/YujianApp.app"
+          executable="$app/YujianApp"
+          test -d "$app"
+          test -f "$executable"
+          lipo -verify_arch arm64 "$executable"
+          python3 - "$GITHUB_SHA" "$app" <<'PY'
+          import hashlib
+          import json
+          import os
+          import plistlib
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          source_sha, app_argument = sys.argv[1:]
+          app = Path(app_argument)
+          info = plistlib.loads((app / "Info.plist").read_bytes())
+          executable = app / info["CFBundleExecutable"]
+          architectures = subprocess.check_output(["lipo", "-archs", str(executable)], text=True).split()
+          model_contract = Path("Models/SHA256SUMS").read_text(encoding="utf-8").splitlines()
+          expected_models = {}
+          for line in model_contract:
+              expected_hash, relative_path = line.split(maxsplit=1)
+              if relative_path in {
+                  "Models/Detector/fish_detector_yolox_nano_v0_1.onnx",
+                  "Models/Classifier/fish_classifier_v0_2.tflite",
+              }:
+                  expected_models[Path(relative_path).name] = expected_hash
+          actual_models = {}
+          for name, expected_hash in expected_models.items():
+              candidates = list(app.rglob(name))
+              if len(candidates) != 1:
+                  raise SystemExit(f"expected one archived model asset named {name}; found {len(candidates)}")
+              actual_hash = hashlib.sha256(candidates[0].read_bytes()).hexdigest()
+              if actual_hash != expected_hash:
+                  raise SystemExit(f"archived model hash mismatch: {name}")
+              actual_models[name] = actual_hash
+          embedded_source = info.get("YUJIAN_SOURCE_SHA")
+          if embedded_source != source_sha:
+              raise SystemExit("archived app source SHA does not match the workflow SHA")
+          if info.get("CFBundleIdentifier") != "com.yujian.ai.ios":
+              raise SystemExit("archived app Bundle ID is unexpected")
+          if "arm64" not in architectures:
+              raise SystemExit("archived app does not contain the arm64 device slice")
+          payload = {
+              "source_sha": source_sha,
+              "classification": "C_DEVICE_BUILD_PASS_SIGNING_BLOCKED",
+              "device_build_pass": True,
+              "archive_pass": True,
+              "signed_ipa_export_pass": False,
+              "ipa_created": False,
+              "signing_status": "UNSIGNED_CODE_SIGNING_DISABLED",
+              "bundle_id": info["CFBundleIdentifier"],
+              "version": info.get("CFBundleShortVersionString"),
+              "build_number": info.get("CFBundleVersion"),
+              "minimum_ios": info.get("MinimumOSVersion"),
+              "architectures": architectures,
+              "model_assets": actual_models,
+          }
+          Path("artifacts/device-archive-manifest.json").write_text(
+              json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(payload, indent=2, sort_keys=True))
+          PY
           ditto -c -k --sequesterRsrc --keepParent artifacts/YujianApp.xcarchive artifacts/YujianApp-unsigned.xcarchive.zip
           shasum -a 256 artifacts/YujianApp-unsigned.xcarchive.zip > artifacts/YujianApp-unsigned.xcarchive.zip.sha256
       - name: Upload unsigned archive evidence
@@ -52,6 +212,19 @@ jobs:
         with:
           name: ios-unsigned-archive-${{ github.sha }}
           path: |
-            artifacts/
+            artifacts/source-sha.txt
+            artifacts/xcode-version.txt
+            artifacts/swift-version.txt
+            artifacts/iphoneos-sdk-version.txt
+            artifacts/runner-architecture.txt
+            artifacts/runtime-cache-key.json
+            artifacts/runtime-cache-manifest.json
+            artifacts/device-preflight.json
+            artifacts/device-build-settings.txt
+            artifacts/device-build.log
+            artifacts/archive.log
+            artifacts/device-archive-manifest.json
+            artifacts/YujianApp-unsigned.xcarchive.zip
+            artifacts/YujianApp-unsigned.xcarchive.zip.sha256
             Podfile.lock
           if-no-files-found: error
