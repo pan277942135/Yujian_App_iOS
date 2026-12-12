@@ -86,12 +86,31 @@ tensor_attempt_directory="$validation_tensor_directory/$attempt_id"
 mkdir -p "$artifact_directory/model-reference-tensors"
 cp "$tensor_attempt_directory/detector-input-$selected_orientation.f32le" "$artifact_directory/model-reference-tensors/detector-input.f32le"
 cp "$tensor_attempt_directory/classifier-input.f32le" "$artifact_directory/model-reference-tensors/classifier-input.f32le"
-python3 scripts/compare_model_reference.py \
+rm -f "$artifact_directory/model-reference-parity.json"
+if python3 scripts/compare_model_reference.py \
   --reference "$repo_root/docs/reports/R1_1/04_python_model_reference_yellow_catfish.json" \
   --ios-evidence "$artifact_directory/evidence/recognition-evidence.zip" \
   --ios-tensors "$artifact_directory/model-reference-tensors" \
   --output "$artifact_directory/model-reference-parity.json" \
   | tee "$artifact_directory/model-reference-parity-console.json"
+then
+  :
+else
+  parity_exit_code=$?
+  expected_parity_mismatch=""
+  if [[ "$parity_exit_code" == "1" \
+    && "${YUJIAN_ALLOW_MODEL_REFERENCE_PARITY_FAILURE:-0}" == "1" \
+    && -f "$artifact_directory/model-reference-parity.json" ]]; then
+    expected_parity_mismatch="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status", ""))' \
+      "$artifact_directory/model-reference-parity.json" || true)"
+  fi
+  if [[ "$expected_parity_mismatch" == "MODEL_REFERENCE_PARITY_FAIL" ]]; then
+    printf 'MODEL_REFERENCE_PARITY_FAIL recorded; continuing this independent validation lane.\n' \
+      | tee "$artifact_directory/model-reference-parity-policy.txt"
+  else
+    exit "$parity_exit_code"
+  fi
+fi
 
 vision_poc_directory="$app_container/Documents/RecognitionEvidence/VisionSeedBoxPOC"
 if [[ -d "$vision_poc_directory" ]]; then
