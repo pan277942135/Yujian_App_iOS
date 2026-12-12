@@ -97,7 +97,7 @@ if [[ -f "$test_bundle/Info.plist" ]]; then
   test_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$test_bundle/Info.plist" 2>/dev/null || true)"
 fi
 test_binary="$test_bundle/$test_executable"
-cached_test_run="$(find "$derived_data_directory/Build/Products" -maxdepth 1 -type f \
+cached_test_run="$(find "$derived_data_directory/Build/Products" -type f \
   -name 'YujianApp_*.xctestrun' -print -quit 2>/dev/null || true)"
 cached_app_path=""
 for candidate_app in "$derived_data_directory/Build/Products/Debug-iphonesimulator"/*.app; do
@@ -111,16 +111,21 @@ done
 cache_key_prefix="${YUJIAN_DERIVED_DATA_CACHE_KEY_PREFIX:-}"
 cache_matched_key="${YUJIAN_DERIVED_DATA_CACHE_MATCHED_KEY:-}"
 use_cached_test_products=0
-cache_status="MISS_FULL_BUILD"
-cache_reason="No exact-source DerivedData cache matched this job."
+if [[ -n "$cache_key_prefix" ]]; then
+  cache_status="MISS_BUILD_TEST_PRODUCTS"
+  cache_reason="No exact-source DerivedData cache matched; build-for-testing will create reusable Simulator test products."
+else
+  cache_status="CACHE_NOT_CONFIGURED_FULL_TEST"
+  cache_reason="No DerivedData cache key was configured; run the standard full Simulator test build."
+fi
 if [[ -n "$cache_key_prefix" && "$cache_matched_key" == "$cache_key_prefix"* ]]; then
   if [[ -f "$cached_test_run" && -d "$cached_app_path" && -f "$test_binary" ]]; then
     use_cached_test_products=1
     cache_status="HIT_TEST_WITHOUT_BUILD"
     cache_reason="Exact-source cache key and Simulator app, UI test bundle, and xctestrun products validated."
   else
-    cache_status="HIT_PRODUCTS_INCOMPLETE_FULL_BUILD"
-    cache_reason="The exact-source cache matched, but one or more required Simulator test products were missing."
+    cache_status="HIT_PRODUCTS_INCOMPLETE_REBUILD_TEST_PRODUCTS"
+    cache_reason="The exact-source cache matched, but one or more required Simulator test products were missing; build-for-testing will regenerate them."
   fi
 fi
 python3 - "$artifact_directory/simulator-build-cache-status.json" "$source_sha" \
@@ -143,18 +148,77 @@ with open(path, "w", encoding="utf-8") as output:
     output.write("\n")
 PY
 
-test_arguments=(
+shared_test_arguments=(
   -workspace "$repo_root/YujianApp.xcworkspace"
   -scheme YujianApp
   -destination "platform=iOS Simulator,id=${device_id}"
   -derivedDataPath "$derived_data_directory"
   -parallel-testing-enabled NO
   -maximum-concurrent-test-simulator-destinations 1
-  -resultBundlePath "$artifact_directory/YujianApp.xcresult"
   "YUJIAN_SOURCE_SHA=$source_sha"
   CODE_SIGNING_ALLOWED=NO
 )
+test_arguments=(
+  "${shared_test_arguments[@]}"
+  -resultBundlePath "$artifact_directory/YujianApp.xcresult"
+)
 if [[ "$use_cached_test_products" == "1" ]]; then
+  YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
+    "${test_arguments[@]}" \
+    test-without-building | tee "$artifact_directory/ios-ui-tests.log"
+elif [[ -n "$cache_key_prefix" ]]; then
+  cache_status_before_build="$cache_status"
+  YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
+    "${shared_test_arguments[@]}" \
+    build-for-testing | tee "$artifact_directory/ios-build.log"
+  cached_test_run="$(find "$derived_data_directory/Build/Products" -type f \
+    -name 'YujianApp_*.xctestrun' -print -quit 2>/dev/null || true)"
+  test_executable=""
+  if [[ -f "$test_bundle/Info.plist" ]]; then
+    test_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$test_bundle/Info.plist" 2>/dev/null || true)"
+  fi
+  test_binary="$test_bundle/$test_executable"
+  cached_app_path=""
+  for candidate_app in "$derived_data_directory/Build/Products/Debug-iphonesimulator"/*.app; do
+    [[ -d "$candidate_app" ]] || continue
+    candidate_bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$candidate_app/Info.plist" 2>/dev/null || true)"
+    if [[ "$candidate_bundle_id" == "com.yujian.ai.ios" ]]; then
+      cached_app_path="$candidate_app"
+      break
+    fi
+  done
+  if [[ -z "$cached_test_run" || ! -d "$cached_app_path" || ! -f "$test_binary" ]]; then
+    printf 'build-for-testing did not produce a complete reusable Simulator app, test bundle, and xctestrun file.\n' >&2
+    exit 6
+  fi
+  if [[ "$cache_status_before_build" == "MISS_BUILD_TEST_PRODUCTS" ]]; then
+    cache_status_after_build="BUILT_TEST_PRODUCTS_CACHE_PRIME"
+    cache_reason_after_build="Cache miss; build-for-testing generated the Simulator app, UI test bundle, and xctestrun for exact-source cache reuse."
+  else
+    cache_status_after_build="REBUILT_TEST_PRODUCTS_FROM_INCOMPLETE_CACHE"
+    cache_reason_after_build="The restored cache was incomplete; build-for-testing regenerated the Simulator app, UI test bundle, and xctestrun."
+  fi
+  python3 - "$artifact_directory/simulator-build-cache-status.json" \
+    "$cache_status_after_build" "$cache_reason_after_build" \
+    "$cached_test_run" "$cached_app_path" "$test_binary" <<'PY'
+import json
+import sys
+
+path, status, reason, xctestrun, app, test_binary = sys.argv[1:]
+with open(path, encoding="utf-8") as source:
+    payload = json.load(source)
+payload.update({
+    "status": status,
+    "reason": reason,
+    "xctestrun": xctestrun,
+    "simulator_app": app,
+    "ui_test_executable": test_binary,
+    "test_products_complete": True,
+})
+with open(path, "w", encoding="utf-8") as output:
+    json.dump(payload, output, indent=2)
+    output.write("\n")
+PY
   YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
     "${test_arguments[@]}" \
     test-without-building | tee "$artifact_directory/ios-ui-tests.log"
