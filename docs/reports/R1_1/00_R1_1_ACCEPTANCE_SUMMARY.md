@@ -1,25 +1,36 @@
 # R1.1 Acceptance Summary
 
-**Task:** YUJIAN_IOS_NATIVE_MIGRATION_GOAL_V1_0_R1_1
-**Status:** IN_PROGRESS — the cold Runtime build and current-cache rekey passed. Three Simulator attempts stopped before Simulator boot; the CocoaPods lock now passes, and a second Swift 6 actor fix needs validation.
-**Public main commit:** f4198c4f09f35e90746bf29558d41b39897b93ca
+**Task:** `YUJIAN_IOS_NATIVE_MIGRATION_GOAL_V1_0_R1_1`
+**Status:** `R1_1_PARTIAL_WITH_EXPLICIT_BLOCKERS`
+**Latest code and test source SHA:** `99a5c448e4820bdaf812492fc06c7cc3f4c23452` (the following report update is documentation only).
+**Latest product-source SHA:** `753396c8af88a33d32e4606bfe2aa82b3d9e31bf`
 
-## Gate state after three macOS attempts
+R1.1 delivered a real iOS ONNX + TFLite recognition path, a tested candidate Result/save/readback flow, a verified Runtime cache, and an isolated Vision SeedBox POC. Xcode 16 run [48948340445](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948340445) passed all five UI tests, real model inference, 15-logit evidence, and Evidence ZIP validation; it ended at the frozen Python-reference parity failure. Xcode 27 run [48948348635](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348635) compiled the app and POC, then passed four of five UI tests; the recognition/save test failed because `catch-length` did not receive keyboard focus. Its UI displayed the three Vision mode summaries, but the pre-fix script stopped before archiving the POC JSON. Cache acceptance [48948348590](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348590) passed L0 and Runtime-cache validation and built test products, but its product check failed because the Xcode 16 `.xctest` lacked `Info.plist`. Candidate `99a5c44` adds target-name binary resolution, focus-aware field retries, and evidence export after failed UI tests; CI validation is pending.
 
-| Gates | Status | Evidence |
+| Stage | Status | Evidence and remaining boundary |
 |---|---|---|
-| G01 product build | PENDING | Run 48917998372 passed CocoaPods deployment and reached app compilation, then failed on a non-Sendable `[String: Any]` actor crossing. The local string-only MainActor read needs validation. |
-| G02 Runtime cache | PASS | Cold manifest verification/save passed in 79m19s; runs 48917456960 and 48917998372 verified the 84-file legacy cache and rekeyed it in about 0.4s. The current lock-template fingerprint is saved. |
-| G03 three warm runs | PENDING | Dispatch after the initial cache has been saved. |
-| G04 simulator app | PENDING | All three attempts stopped before Simulator boot; the latest reached app compile. |
-| G05/G06 real ONNX/TFLite on iOS | PENDING | The UI integration test runs both app runtimes; no Simulator evidence exists yet. Python reference inference passed. |
-| G07 single fish gate | PARTIAL | Python reference and Swift domain contracts cover a positive and synthetic multi-fish case. No licensed real multi-fish negative is available. |
-| G08 input/output tensors | PARTIAL | Python report contains raw detector output, input tensors, hashes and 15 logits; iOS tensor and output comparison awaits Simulator evidence. |
-| G09 Top-K | PARTIAL | Confidence-order domain tests passed in the first run; the UI result path has not compiled or run. |
-| G10–G15 Result, persistence, mask independence, timing, Evidence ZIP | PENDING | App path and end-to-end XCUITest are present; test artifacts are pending. |
-| G16/G17 Xcode 27 and SeedBox compile | PENDING | Dispatch the official xcode-27 workflow after stable Xcode CI. |
-| G18 three Vision modes | BLOCKED | Runtime availability and model assets have not been verified on a compatible Simulator; no mask is claimed. |
-| G19 stable Xcode regression | PENDING | Runs 48905851254, 48917456960 and 48917998372 exposed sequential blockers before Simulator launch; local compile follow-up is pending. |
-| G20 source/CI/artifact identity | PARTIAL | Failure artifacts are tied to public SHAs d9b8670, 87b20bc and f4198c4; the latest local compile fix has not run yet. |
+| P0 CI and Runtime cache | PARTIAL | Cold ONNX Runtime build and cache verification passed. On `82d122a`, the prime passed in 16m01s; all three warm samples passed in 15m31s, 17m55s, and 16m26s, exceeding the 10m P50 and 15m P95 budgets. The first optimized attempt on `db1b72c` hit the exact-source key but lacked `.xctestrun`, then fell back to full build; it was cancelled after one 14m39 sample. The `f01b28b` cache prime built test products but failed their completeness check. A `7a7b47e` retry stopped at a Swift UI-test compile error. Current acceptance [48948348590](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348590) passed L0 and Runtime-cache validation, but a missing test-bundle `Info.plist` made the product check reject its otherwise successful build. Commit `99a5c44` adds test-binary name fallback; no optimized warm sample completed, and the fix awaits CI validation. |
+| P1 real-photo inference | PASS for the licensed positive smoke photo | Production ONNX Runtime 1.29.0 and TensorFlowLiteSwift 2.17.0 ran in Simulator. The app emitted a detector result and 15 logits. This is a single positive smoke photo, not a class-wide benchmark. |
+| P2 Android/iOS parity | BLOCKED | iOS vs Python reference fails numeric tensor/output and ordered Top-3 checks. No Android Runtime output for the same photo is available, so Android/iOS Runtime parity remains unproven. Thresholds remain frozen. |
+| P3 Result business flow | PASS in controlled candidate path | The UI suite corrected the predicted species, edited catch fields, saved and read back the catch after relaunch, and suppressed duplicate save. Production recognition admission remains closed pending parity. |
+| P4 Xcode 27 admission | PARTIAL | Xcode 27 / Swift 6.4 / iOS 27 SDK checks, Runtime cache, lock validation, Pods deployment adjustment, app compile, and headless `simctl` execution passed. Run `48941921969` showed all three Vision requests failing. Run `48944194770` then failed at species-option lookup; Run [48948348635](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348635) completed with four of five tests passing and one keyboard-focus failure. Commit `99a5c44` adds focus waits and coordinate retry; rerun pending. |
+| P5 Vision SeedBox | PARTIAL | SeedBox POC compiled on Xcode 27. Earlier Simulator requests returned no mask. Run [48948348635](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348635) displayed Fast, Balanced, and Accurate mode summaries but failed before POC JSON export, so mask output is still unvalidated. Commit `99a5c44` moves evidence export ahead of the test-failure return; rerun pending. It remains outside production; the reviewed 45-photo / 15-class mask Ground Truth set is absent. |
 
-R1.1 is not complete until every feasible gate has an observed run result. Android Runtime evidence and device-only Vision/iPhone checks remain separate gates.
+The real-iPhone visual, camera, thermal, and physical-memory acceptance remains assigned to the user. The Simulator `.app` is evidence only and is not an iPhone-installable build.
+
+## Evidence links
+
+- [L1/L2 Simulator run on `82d122a`](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937134712): all five XCUITests passed; strict parity gate then failed as expected from its measured differences.
+- [Runtime cache and warm-run acceptance on `82d122a`](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937183580): cache prime and all three warm samples passed; durations were 15m31s, 17m55s, and 16m26s, all over budget.
+- [First exact-source cached UI test attempt on `db1b72c`](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48942461593): the cache key matched, but its `.xctestrun` was missing; the run was cancelled after the fallback build exposed the gap.
+- [Xcode 27 build and first Simulator attempt](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48938289206): source `03bd64f`; app build succeeded, then Simulator.app name lookup failed.
+- [Xcode 27 standard-path attempt](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48939706110): source `55492c4`; app compiled, then the runner lacked `Simulator.app` at the selected-Xcode path.
+- [Headless Xcode 27 retry](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48941921969): source `1e84be8`; `simctl` booted the device and the app ran, but the POC test failed to locate its summary element and no validated Vision artifacts were produced.
+- [Xcode 27 label-selector rerun](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48944194770): source `4f488c0`; checks the dynamic POC summary through its visible label.
+- [Corrected exact-source cache warm-run acceptance](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48945574419): source `f01b28b`; primes reusable UI test products before the serialized samples.
+- [Latest completed Xcode 16 build and Simulator regression on prior source](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948340445): source `00c677c`; all five UI tests and Evidence validation passed, final gate failed at frozen model-reference parity.
+- [Latest completed Xcode 27 Vision SDK admission on prior source](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348635): source `00c677c`; reruns Simulator POC and evidence export after the selector fixes.
+- [Current cache warm-run acceptance](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348590): source `00c677c`; L0/Runtime cache passed, but Simulator test-product validation rejected the test binary because Xcode 16 omitted its test-bundle Info.plist. No warm sample completed.
+- [Android upstream CI](https://github.com/pan277942135/Yujian_App_Aistudio/actions/runs/48724234591): build/package/unit checks passed; Android Runtime and API 36 emulator jobs were skipped.
+
+See [13_EVIDENCE_INDEX.md](13_EVIDENCE_INDEX.md) for run, artifact, and source identities.

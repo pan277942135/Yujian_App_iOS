@@ -2,49 +2,39 @@
 
 ## Workflow design
 
-- L0: Linux model SHA/contracts, workflow parsing, Python checks, cache-manifest tests, git diff --check.
-- L1: macOS 15 app build, real iPhone Simulator, XCUITest model/result flow, app and .xcresult artifacts.
-- L2: preserved full build/simulator regression, now restoring a source/Xcode/SDK/platform/build-script keyed ONNX Runtime cache.
-- Xcode 27: separate official standard xcode-27 runner workflow.
+- **L0:** Linux model SHA/contracts, workflow parsing, shell/Python syntax, and Python tests.
+- **L1:** macOS 15 iPhone Simulator build, five UI tests, real model inference, and evidence ZIP validation. Runtime and exact-source DerivedData caches are validated before use.
+- **L2:** Full build and Simulator regression with the strict model-reference gate enabled. It remains available for candidate validation.
+- **Xcode 27:** Separate `xcode-27` workflow for the iOS 27 SDK and isolated Vision POC.
 
-The new fast and Vision workflows are manually dispatchable and run on pull requests. They are intentionally not launched in parallel with the initial L2 push run, avoiding simultaneous cold ONNX Runtime builds.
+The L1 workflow skips a redundant generic build; `xcodebuild test` still builds and launches the app. Cache identities bind the ONNX Runtime source, Xcode and SDK versions, architectures, build settings/script, and dependency lock. The exact-source DerivedData cache has a distinct key.
 
-## Baseline
+## Baseline and cold build
 
-The most recent verified pre-R1.1 L2 run is [48794223909](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48794223909). Its job duration was 78 minutes 49 seconds:
+The verified pre-R1.1 full CI run [48794223909](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48794223909) took 78m49s. Its recorded Runtime source build took 69m33s; the remaining work included CocoaPods, Swift tests, app build, Simulator boot/UI tests, and artifact upload.
 
-| Step | Duration |
-|---|---:|
-| ONNX Runtime source build | 69m 33s |
-| CocoaPods runtime install | 2m 48s |
-| Swift Domain tests | 23s |
-| Simulator app build | 1m 01s |
-| Simulator UI tests | 4m 23s |
-| Remaining setup, contracts, and artifact | about 41s |
+The first R1.1 cache build [48905851254](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48905851254) built and saved the 84-file ONNX Runtime 1.29.0 cache in 79m19s. Later jobs validated the manifest and every file without rebuilding the Runtime. This cold-build cost is paid only when the cache identity changes or no valid cache exists.
 
-## R1.1 run
+## Warm-run acceptance
 
-- Run: [48905851254](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48905851254)
-- Source: d9b8670dea312cae2d43765785b4c5b35dd75062
-- Runner: macOS 15, Xcode 16.4 (16F6), Swift 6.1.2, iOS Simulator SDK 18.5.
-- Run time: 00:27:19–01:53:03 UTC (85m44s).
-- Runtime cache: cold build completed successfully in 79m19s; the manifest was valid and the verified cache was saved. Cache key: `onnxruntime-ios-8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95`.
-- Swift Domain tests, model hashes and model contracts passed.
-- The app build failed at 01:52:54 UTC before Simulator boot or UI tests. Swift 6 rejected `UIDevice.current.systemVersion` and `.model` in nonisolated `RecognitionEvidenceExporter.environmentIdentity()`.
-- The run artifact `ios-ci-d9b8670dea312cae2d43765785b4c5b35dd75062` includes the build log, cache identity and verified cache manifest. It contains no Simulator result bundle.
+The first three-sample acceptance workflow [48937183580](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937183580) completed against `82d122a`. Its cache-prime Simulator job passed five UI tests in 16m01s and created the exact-source DerivedData cache; it is not counted as a warm sample. Warm sample 1 passed five UI tests and evidence validation in 15m31s (job [150517948174](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937183580/job/150517948174)). Warm sample 2 also passed in 17m55s (job [150522501806](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937183580/job/150522501806)). Sample 3 passed five UI tests and evidence validation in 16m26s (job [150527855881](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937183580/job/150527855881)). All three warm samples exceed the 10m P50 and 15m P95 budgets; the median is 16m26s and the observed maximum is 17m55s.
 
-## Cache migration and lockfile retry
+The cache manifest and all 84 Runtime files validated, and the exact-source DerivedData cache restored at 196.9 MiB. Yet sample 2's Xcode log still contained 52 Swift compile actions and 67 Clang compile actions. Commit `db1b72c` added an exact-source `test-without-building` path after checking the restored Simulator app, UI test bundle, and `.xctestrun`. The first optimized acceptance [48942461593](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48942461593) confirmed the key matched but the restored cache lacked `.xctestrun`; sample 1 fell back to a full build, passed five UI tests and evidence validation in 14m39s, and showed `xctestrun: null`. The run was cancelled before its duplicate samples. Commit `f01b28b` changed cache priming to run `build-for-testing`, then verify its products. That acceptance [48945574419](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48945574419) built test products but failed the product completeness check before starting warm samples. Commit `7a7b47e` broadened `.xctestrun` discovery and added product diagnostics; its acceptance [48947140989](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48947140989) stopped earlier because the UI test rewrite still referenced `alternateSpecies` at three later assertions. Commit `00c677c` fixes those references by preserving the selected option label. Its cache acceptance [48948348590](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348590) passed L0 and validated the Runtime cache, then built the app/test products and `.xctestrun`; the product check failed because the Xcode 16 `.xctest` bundle had no `Info.plist`, leaving the script's resolved test binary path empty. Commit `99a5c44` now resolves the test executable from the `.xctest` bundle name when `Info.plist` is missing. No optimized warm sample has completed; the fix awaits a CI rerun.
 
-- Run: [48917456960](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917456960), source `87b20bc09025b29f247d08c64d28bad23b6ab326`.
-- Runtime cache restore used the previous verified cache, validated every manifest file, and reported `HIT_REKEYED` in about 0.4s. It promoted and saved the new fingerprint, avoiding another cold Runtime build.
-- The Simulator workflow then stopped at `pod install --deployment` before Swift compilation: the lock template had ONNX Runtime ObjC spec checksum `a11e763f…`, while the cached generated podspec resolved to `bb6d98c6…`.
-- The lock template and its materialization test now pin the checksum observed in the CI failure. The next run must validate the corrected lock, Swift actor fix, and Simulator test path.
+The earlier successful L1 run [48932460787](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48932460787) took 11m29s, above the 10-minute P50 budget. The strict L2 run [48937134712](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937134712) took about 15m31s end-to-end, passed all five UI tests, then failed the strict parity gate. These are not a three-sample warm-run measurement.
 
-## Corrected lockfile and Swift actor follow-up
+The original three warm samples establish that the first cache path misses the stated per-run budget. The first optimized attempt exposed a missing `.xctestrun`, not a valid warm sample. The corrected path must produce an exact-source cache hit with the app, test bundle, and `.xctestrun`, then finish three independent samples before claiming target attainment. Report each duration and the observed maximum; do not present a stable P95 from three samples.
 
-- Run: [48917998372](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917998372), source `f4198c4f09f35e90746bf29558d41b39897b93ca`, 6m31s.
-- The current lock-template fingerprint restored and rekeyed the same verified 84-file Runtime cache in about 0.4s. `pod install --deployment` then passed with the corrected `bb6d98c6…` local podspec checksum.
-- Swift compilation reached the Evidence exporter and rejected returning non-Sendable `[String: Any]` from a MainActor-isolated method. The local follow-up now reads only the two `UIDevice` strings on MainActor, then builds the dictionary outside that actor.
-- The run stopped during app compilation before Simulator boot or UI tests. The cache key and manifest for the corrected dependency lock are valid and saved.
+## Current cache identity
 
-The cache warm-repeat timing and P95 remain unmeasured. No run has reached Simulator boot or UI tests.
+The Xcode 16.4 / iOS Simulator SDK 18.5 Runtime cache key is:
+
+`onnxruntime-ios-56dd61d88a5547e0195797d8fb84a5ff99f40ce9a5997884f241215289615cd7`
+
+It binds ONNX Runtime 1.29.0 source `2e2543fbe9fae542f921d47a72d21d5a4ef0b710`, Xcode 16.4 build 16F6, iOS device and Simulator architectures, build settings/script, and `Podfile.lock.template`. The cache manifest and all 84 files validated in the current L1 run. Xcode 27 uses a separate SDK-specific cache identity; its current run also reported a cache hit.
+
+## Full regression and strict parity
+
+Run [48937134712](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937134712) on `82d122a` reached a real iPhone Simulator. Build, app installation, five XCUITests, actual ONNX/TFLite inference, and Evidence ZIP validation passed. The final L2 status is failure only because the frozen iOS-vs-Python numeric and Top-3 parity gate failed; see [05_ANDROID_IOS_PARITY_REPORT.md](05_ANDROID_IOS_PARITY_REPORT.md).
+
+The exact `03bd64f` L2 run [48938272586](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48938272586) completed in about 16m09s: all five UI tests and Evidence ZIP validation passed, then the strict parity gate failed with the same metrics. Xcode 16 run [48939693029](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48939693029) on `55492c4`, [48940979565](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48940979565) on `1e84be8`, [48942445216](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48942445216) on `db1b72c`, and [48944186707](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48944186707) on `4f488c0` all passed five UI tests and Evidence ZIP validation, then failed only at frozen model-reference parity. Run [48945554109](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48945554109) on `f01b28b` also passed five UI tests and Evidence ZIP validation before parity failed. Latest completed Xcode 16 run [48948340445](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948340445) on `00c677c` passed five UI tests and Evidence ZIP validation; the job ran 18m40s and failed only at the frozen parity gate. The Xcode 27 run [48944194770](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48944194770) on `4f488c0` failed at the species correction selector. The corrected Xcode 27 run [48948348635](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348635) completed app/POC compilation and four of five UI tests; the recognition/save test failed at keyboard focus before POC JSON export. Commit `99a5c44` adds focus-aware taps and export-on-failure. Cache acceptance [48948348590](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348590) failed product validation after test build; its target-name fallback is also awaiting CI rerun.

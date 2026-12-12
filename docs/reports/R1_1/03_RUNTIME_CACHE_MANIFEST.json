@@ -44,6 +44,14 @@
       "source_sha": "f4198c4f09f35e90746bf29558d41b39897b93ca",
       "validation": "All 84 files verified and rekeyed; pod install --deployment passed; app compile stopped on a separate Sendable error.",
       "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917998372"
+    },
+    {
+      "cache_key": "onnxruntime-ios-56dd61d88a5547e0195797d8fb84a5ff99f40ce9a5997884f241215289615cd7",
+      "elapsed_seconds": null,
+      "result": "HIT_VALIDATED",
+      "source_sha": "82d122a3a012590e9d3b1f49152b6b2b2608762a",
+      "validation": "Xcode 16.4/iOS 18.5 cache manifest and all files passed validation; no Runtime rebuild.",
+      "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937183580"
     }
   ],
   "initial_cold_build": {
@@ -61,8 +69,8 @@
   "runtime": "ONNX Runtime 1.29.0",
   "schema_version": 1,
   "source_commit": "2e2543fbe9fae542f921d47a72d21d5a4ef0b710",
-  "source_sha": "f4198c4f09f35e90746bf29558d41b39897b93ca",
-  "status": "CURRENT_CACHE_VERIFIED_AND_SAVED",
+  "source_sha": "03bd64f33dd3b0f57564c070ff0e0c4ca516ada2",
+  "status": "XCODE16_AND_XCODE27_RUNTIME_CACHES_VERIFIED",
   "verified_file_manifest": {
     "cache_key": "onnxruntime-ios-56dd61d88a5547e0195797d8fb84a5ff99f40ce9a5997884f241215289615cd7",
     "files": [
@@ -491,5 +499,16 @@
     "onnxruntime_version": "1.29.0",
     "schema_version": 1
   },
-  "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917998372"
+  "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917998372",
+  "validated_toolchain_caches": [
+    {
+      "toolchain": "Xcode 27.1 / iOS 27.1",
+      "cache_key": "onnxruntime-ios-a5e4eaebb7eab81ba37a0e43ab1e483642ff20f28a3816dcf835e6e679bb95ce",
+      "elapsed_seconds": null,
+      "result": "HIT_VALIDATED",
+      "source_sha": "03bd64f33dd3b0f57564c070ff0e0c4ca516ada2",
+      "validation": "Runtime cache manifest and all files validated; app and Vision POC compilation succeeded, Simulator launch failed at application lookup.",
+      "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48938289206"
+    }
+  ]
 }

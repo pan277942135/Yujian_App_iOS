@@ -1,14 +1,23 @@
 # Regression Report
 
-## Verified on Linux Cloud
+## Linux and contract checks
 
-- Seven Python unit tests pass: four runtime-cache manifest tests and three Evidence ZIP validation tests.
-- Model byte SHA and model-contract validation pass.
-- Python scripts compile; shell scripts pass bash -n; all workflow YAML files parse; git diff --check passes.
-- The licensed fixture completed one actual Python ONNX + LiteRT smoke reference.
+- Model SHA and contract validation pass in L0.
+- Workflow YAML, shell syntax, Python bytecode, and the 25 Python tests pass in the fast validation L0 job.
+- The pinned ONNX Runtime 1.29.0 + LiteRT 1.4.0 reference executes the licensed positive photo through both real model runtimes.
 
-## macOS verification
+## Xcode 16.4 / iOS 18.5 Simulator
 
-The full L2 run for commit d9b8670dea312cae2d43765785b4c5b35dd75062 is running at [Actions run 48905851254](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48905851254). Swift Domain tests, iOS build, Simulator XCUITest, result bundle, screenshot attachments, .app, and Evidence ZIP validation are pending.
+- Prime job [150513259287](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937183580/job/150513259287), source `82d122a`, built the app and passed five XCUITests. It validated the real ONNX/TFLite path, saved the DerivedData cache, and uploaded Simulator evidence.
+- Strict L2 job [150513067173](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937134712), source `82d122a`, also passed five XCUITests and Evidence ZIP validation. Its final job failed at `MODEL_REFERENCE_PARITY_FAIL`, not at app build, test, or evidence validation.
+- Current-head `03bd64f` L2 run [48938272586](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48938272586) completed the same five UI tests and Evidence ZIP validation, then failed the strict parity gate with the same measurements.
+- The original three serialized DerivedData samples in [48937183580](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937183580) all passed five UI tests and evidence validation. Their durations were 15m31s, 17m55s, and 16m26s; the 16m26s median and 17m55s maximum exceed the stated budgets. The first optimized acceptance [48942461593](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48942461593) matched its exact-source cache but found no `.xctestrun`; sample 1 fell back to a full build in 14m39, passed all five UI tests/evidence validation, and exposed the missing prime artifact. The duplicate samples were cancelled. Commit `f01b28b` changed the prime to use `build-for-testing`, but acceptance [48945574419](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48945574419) failed test-product completeness before samples. The `7a7b47e` acceptance [48947140989](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48947140989) stopped at UI-test compilation due to stale variable references. Fixed-source acceptance [48948348590](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348590) passed L0 and Runtime-cache validation, then failed product validation because Xcode 16 omitted the `.xctest` `Info.plist`. Commit `99a5c44` adds a target-name executable fallback; rerun pending.
 
-The previous known stable run was [48794223909](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48794223909).
+## Xcode 27 and Android
+
+- Xcode 27 SDK, ONNX Runtime cache, lock validation, generated Pods deployment adjustment, and full app/POC compilation pass in [48938289206](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48938289206). Run [48939706110](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48939706110) confirmed the selected Xcode bundle has no Simulator.app. The headless retry [48941921969](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48941921969) booted through `simctl` and ran the app; its POC summary selector failed, while the snapshot displayed all three Vision request failures. A label-based selector fix is prepared for rerun.
+- The L1 cache optimization and headless fallback code are pushed on public `main` at `db1b72c`. Full Xcode 16 CI [48942445216](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48942445216) passed five UI tests and evidence validation, then failed at the frozen parity gate. Commit `4f488c0` updates the Vision POC UI test selector; its Xcode 16 CI [48944186707](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48944186707) passed five UI tests and Evidence validation before the frozen model-reference parity gate failed. Its Xcode 27 run [48944194770](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48944194770) later failed at species correction before POC evidence export.
+- Commit `7a7b47e` made species selection dynamic and broadened cache product discovery; its Xcode 16 and Xcode 27 runs were cancelled as obsolete. Cache acceptance [48947140989](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48947140989) failed test compilation due to three stale references, which commit `00c677c` fixes. Cache acceptance [48948348590](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348590) passed L0 and validated the Runtime cache, but its product check rejected the successfully built `YujianAppUITests` binary because Xcode 16's `.xctest` bundle omitted `Info.plist`. Commit `99a5c44` adds the target-name fallback, keyboard focus waits/retry, and POC export even if UI tests fail. Xcode 16 regression [48948340445](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948340445) passed five UI tests and Evidence validation, then failed at frozen model-reference parity. Xcode 27 POC/Simulator [48948348635](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48948348635) on `00c677c` compiled app/POC, passed four of five tests, and failed at keyboard focus before POC JSON export; fixes await new CI runs.
+- Android CI [48724234591](https://github.com/pan277942135/Yujian_App_Aistudio/actions/runs/48724234591) passed build/package/unit checks. Android Runtime and API 36 smoke jobs were skipped.
+
+No strict end-to-end model-reference pass exists. The acceptance state remains partial with explicit parity, Xcode 27 POC, Android Runtime, dataset, and physical-device blockers.
