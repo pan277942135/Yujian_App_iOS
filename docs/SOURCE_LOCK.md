@@ -36,6 +36,16 @@ The source confirms 15 classes, float32 NCHW `[1,3,224,224]` input, float32 `[1,
 
 `git ls-remote` rechecked both upstream `main` refs during R1.1 execution. Android remains `a0bf3eb481e988f2977f41f484a22c77470d0c0c`; backend/model factory remains `e73891d25f5dafb63fe08e2c1e2bd5a388961dc8`. This confirms the locked source revisions are unchanged; it does not provide Android device-runtime output or Android/iOS parity evidence.
 
+## R1.2 V2 source recheck (2026-12-12)
+
+`git ls-remote` independently rechecked the three public `main` refs before the R1.2 V2 changes: iOS `ee948fa794ff6073a117d1614774298ef7e8e8aa`, Android `a0bf3eb481e988f2977f41f484a22c77470d0c0c`, and backend/model factory `84f875ab77c097409e5c4b33fc1dba382d775600`. The Android diagnostic work is isolated from Android `main` and starts from its exact SHA `a0bf3eb481e988f2977f41f484a22c77470d0c0c`.
+
+The Android release detector and classifier asset bytes were rehashed at the diagnostic baseline and match the frozen iOS assets: detector `98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1`; classifier `29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18`. Asset identity establishes the same model weights; it does not establish Android runtime output parity.
+
+The Android `main` ref advanced during this same execution to `62db4ad90051359ef4957b762fd510e47a2ff38b` (2026-12-12 13:44 UTC). GitHub identifies `a0bf3eb481e988f2977f41f484a22c77470d0c0c` as its parent. The commit adds only `design/high-fidelity/kf00-home-v2.1/**` and `design/visual-system/**`; it changes no application, recognition runtime, model, Gradle, or workflow files. The isolated Android diagnostic branch now includes this latest `main` commit, and its source/evidence contract records `62db4ad...` as the product Main SHA. Android `main` remains unchanged by this task.
+
+The Android `main` ref was rechecked again at `e8b05e5bf2bd95bdae74bba3d816eb68aefeaf0c` (2026-12-12). It advanced from `62db4ad...` through design and documentation commits only. The isolated R1.2 diagnostic branch merged this latest `main` and records the new Main SHA; Android `main` remains untouched by this task. The iOS `main` ref remains `ee948fa794ff6073a117d1614774298ef7e8e8aa` at this recheck.
+
 ## Backend audit
 
 Backend docs `PROJECT_GUIDE.md`, `CURRENT_ARCHITECTURE.md`, `MODEL_PUBLISH_RUNBOOK.md`, and the actual API routers were reviewed at the locked backend commit. The iOS client should use `GET /api/v1/fish/species` and `GET /api/v1/fish/species/{species_id}/detail` for published fish knowledge. Account login is `POST /api/v1/auth/login`. Catch photos use authenticated `POST /api/v1/catches/upload-image`, then authenticated `POST /api/v1/catches`. Catch create includes `client_record_id`, and the API provides `GET /api/v1/catches/by-client-record/{client_record_id}` for retry and readback. `GET /api/v1/catches` and `/statistics` support the archive.

@@ -117,6 +117,18 @@ resolve_test_binary() {
   fi
 }
 
+find_unit_test_bundle() {
+  local products_directory="$derived_data_directory/Build/Products/Debug-iphonesimulator"
+  local app_hosted_bundle="$products_directory/YujianApp.app/PlugIns/YujianAppTests.xctest"
+
+  if [[ -d "$app_hosted_bundle" || -L "$app_hosted_bundle" ]]; then
+    printf '%s\n' "$app_hosted_bundle"
+    return
+  fi
+  find -L "$products_directory" \( -type d -o -type l \) \
+    -name 'YujianAppTests.xctest' -print -quit 2>/dev/null || true
+}
+
 device_id="$(xcrun simctl list devices available -j | python3 -c 'import json,os,re,sys; d=json.load(sys.stdin)["devices"]; required=os.environ.get("YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR"); devices=((runtime,x) for runtime,group in d.items() for x in group if x["isAvailable"] and x["name"].startswith("iPhone") and (not required or (re.search(r"iOS-(\d+)",runtime) and re.search(r"iOS-(\d+)",runtime).group(1)==required))); item=next(devices,None); print(item[1]["udid"] if item else ""); sys.exit(0 if item else 1)')"
 if [[ -z "$device_id" ]]; then
   required_major="${YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR:-any}"
@@ -150,8 +162,7 @@ finish_phase
 rm -rf "$artifact_directory/YujianApp.xcresult"
 test_bundle="$derived_data_directory/Build/Products/Debug-iphonesimulator/YujianAppUITests-Runner.app/PlugIns/YujianAppUITests.xctest"
 ui_test_binary="$(resolve_test_binary "$test_bundle")"
-unit_test_bundle="$(find "$derived_data_directory/Build/Products/Debug-iphonesimulator" \
-  \( -type d -o -type l \) -name 'YujianAppTests.xctest' -print -quit 2>/dev/null || true)"
+unit_test_bundle="$(find_unit_test_bundle)"
 unit_test_binary="$(resolve_test_binary "$unit_test_bundle")"
 cached_test_run="$(find "$derived_data_directory" -type f \
   -name '*.xctestrun' -print -quit 2>/dev/null || true)"
@@ -249,6 +260,7 @@ elif [[ -n "$cache_key_prefix" ]]; then
     build-for-testing | tee "$artifact_directory/ios-build.log"
   cached_test_run="$(find "$derived_data_directory" -type f \
     -name '*.xctestrun' -print -quit 2>/dev/null || true)"
+  unit_test_bundle="$(find_unit_test_bundle)"
   ui_test_binary="$(resolve_test_binary "$test_bundle")"
   unit_test_binary="$(resolve_test_binary "$unit_test_bundle")"
   cached_app_path=""

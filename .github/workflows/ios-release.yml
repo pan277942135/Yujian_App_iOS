@@ -127,8 +127,8 @@ jobs:
             -scheme YujianApp \
             -destination 'generic/platform=iOS' \
             -configuration Release \
-            -arch arm64 \
             -derivedDataPath "$RUNNER_TEMP/yujian-ios-device-derived-data" \
+            ARCHS=arm64 \
             YUJIAN_SOURCE_SHA="$GITHUB_SHA" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -141,8 +141,8 @@ jobs:
             -scheme YujianApp \
             -destination 'generic/platform=iOS' \
             -configuration Release \
-            -arch arm64 \
             -derivedDataPath "$RUNNER_TEMP/yujian-ios-device-derived-data" \
+            ARCHS=arm64 \
             -archivePath artifacts/YujianApp.xcarchive \
             YUJIAN_SOURCE_SHA="$GITHUB_SHA" \
             CODE_SIGNING_ALLOWED=NO \
