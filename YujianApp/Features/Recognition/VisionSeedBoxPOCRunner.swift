@@ -10,6 +10,7 @@ import YujianDomain
 
 @available(iOS 27.0, *)
 enum VisionSeedBoxPOCRunner {
+    private static let assetStatusQueryMaxMilliseconds = 2_000
     private static let assetReadyWaitMaxMilliseconds = 8_000
 
     static func run(photo: PhotoDraft, result: NativeRecognitionResult) async -> String {
@@ -69,7 +70,12 @@ enum VisionSeedBoxPOCRunner {
         var visionFailures: [[String: Any]] = []
         let assetStartedAt = RecognitionTimepoint.now
         await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_asset_status_before")
-        let assetStatusBeforeSnapshot = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
+        let assetStatusBeforeResult = await queryAssetStatus(
+            seedBox: seedBox,
+            deadlineUptimeSeconds: ProcessInfo.processInfo.systemUptime
+                + Double(assetStatusQueryMaxMilliseconds) / 1_000
+        )
+        let assetStatusBeforeSnapshot = assetStatusSnapshot(from: assetStatusBeforeResult)
         let assetStatusBefore = assetStatusBeforeSnapshot.status
         assetStatusTimeline.append(assetStatusRecord(
             phase: "before_download",
@@ -85,7 +91,9 @@ enum VisionSeedBoxPOCRunner {
             modelVersion: "APPLE_VISION_SEEDBOX_POC",
             stage: .visionAssetStatus,
             startedAt: assetStartedAt,
-            endedAt: assetEndedAt
+            endedAt: assetEndedAt,
+            status: timingStatus(for: assetStatusBeforeSnapshot),
+            failureReason: timingFailureReason(for: assetStatusBeforeSnapshot)
         )
         await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_asset_status_after")
 
@@ -94,7 +102,18 @@ enum VisionSeedBoxPOCRunner {
         var assetDownloadStatus = "NOT_REQUIRED_ALREADY_READY"
         var assetDownloadFailureCode: String?
         var assetDownloadFailure: VisionErrorDetails?
-        if assetStatusBefore != .ready {
+        if assetStatusBeforeSnapshot.queryState == .timedOut {
+            assetDownloadStatus = "ASSET_STATUS_QUERY_TIMEOUT"
+            assetDownloadFailureCode = "STATUS_QUERY_TIMED_OUT_BEFORE_DOWNLOAD"
+            assetDownloadFailure = assetStatusBeforeSnapshot.error
+        } else if assetStatusBeforeSnapshot.queryState == .cancelled {
+            assetDownloadStatus = "ASSET_STATUS_QUERY_CANCELLED"
+            assetDownloadFailureCode = "STATUS_QUERY_CANCELLED_BEFORE_DOWNLOAD"
+            assetDownloadFailure = assetStatusBeforeSnapshot.error
+        } else if Task.isCancelled {
+            assetDownloadStatus = "ASSET_STATUS_QUERY_CANCELLED"
+            assetDownloadFailureCode = "USER_CANCELLED_BEFORE_DOWNLOAD"
+        } else if assetStatusBefore != .ready {
             do {
                 try await VisionSeedBoxPOC.downloadAssets(seedBox: seedBox)
                 assetDownloadStatus = "DOWNLOAD_COMPLETED"
@@ -114,6 +133,11 @@ enum VisionSeedBoxPOCRunner {
         case "NOT_REQUIRED_ALREADY_READY":
             assetDownloadTimingStatus = .skipped
             assetDownloadFailureReason = .assetsAlreadyReady
+        case "ASSET_STATUS_QUERY_TIMEOUT", "ASSET_STATUS_QUERY_CANCELLED":
+            assetDownloadTimingStatus = .skipped
+            assetDownloadFailureReason = assetDownloadStatus == "ASSET_STATUS_QUERY_CANCELLED"
+                ? .userCancelled
+                : .runtimeUnavailable
         case "DOWNLOAD_COMPLETED":
             assetDownloadTimingStatus = .success
             assetDownloadFailureReason = nil
@@ -130,12 +154,32 @@ enum VisionSeedBoxPOCRunner {
             status: assetDownloadTimingStatus,
             failureReason: assetDownloadFailureReason
         )
-        let assetStatusAfterDownloadStartedAt = RecognitionTimepoint.now
-        let assetStatusAfterDownloadSnapshot = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
+        let assetReadyWaitStartedAt = RecognitionTimepoint.now
+        let assetReadyWaitDeadline = assetReadyWaitStartedAt.uptimeSeconds
+            + Double(assetReadyWaitMaxMilliseconds) / 1_000
+        let assetStatusAfterDownloadStartedAt = assetReadyWaitStartedAt
+        let assetStatusAfterDownloadResult: AssetStatusQueryResult
+        let preflightQueryFailed = assetDownloadStatus == "ASSET_STATUS_QUERY_TIMEOUT"
+            || assetDownloadStatus == "ASSET_STATUS_QUERY_CANCELLED"
+        if preflightQueryFailed {
+            assetStatusAfterDownloadResult = .snapshot(
+                assetStatusBeforeSnapshot,
+                completedAtUptimeSeconds: ProcessInfo.processInfo.systemUptime
+            )
+        } else {
+            assetStatusAfterDownloadResult = await queryAssetStatus(
+                seedBox: seedBox,
+                deadlineUptimeSeconds: assetReadyWaitDeadline
+            )
+        }
+        let assetStatusAfterDownloadSnapshot = assetStatusSnapshot(from: assetStatusAfterDownloadResult)
         assetStatusTimeline.append(assetStatusRecord(
-            phase: "immediately_after_download",
+            phase: preflightQueryFailed
+                ? "after_download_not_run_status_query_failed"
+                : "immediately_after_download",
             snapshot: assetStatusAfterDownloadSnapshot,
-            startedAt: statusTimelineStartedAt
+            startedAt: statusTimelineStartedAt,
+            queryStarted: !preflightQueryFailed
         ))
         if let error = assetStatusAfterDownloadSnapshot.error {
             visionFailures.append(["phase": "asset_status_after_download", "error": error.dictionary])
@@ -146,30 +190,32 @@ enum VisionSeedBoxPOCRunner {
             modelVersion: "APPLE_VISION_SEEDBOX_POC_AFTER_ASSET_DOWNLOAD",
             stage: .visionAssetStatus,
             startedAt: assetStatusAfterDownloadStartedAt,
-            endedAt: assetStatusAfterDownloadEndedAt
+            endedAt: assetStatusAfterDownloadEndedAt,
+            status: timingStatus(for: assetStatusAfterDownloadSnapshot),
+            failureReason: timingFailureReason(for: assetStatusAfterDownloadSnapshot)
         )
 
-        let assetReadyWaitStartedAt = RecognitionTimepoint.now
-        let assetReadyWaitDeadline = assetReadyWaitStartedAt.uptimeSeconds
-            + Double(assetReadyWaitMaxMilliseconds) / 1_000
         var assetStatusAfterWaitSnapshot = assetStatusAfterDownloadSnapshot
         var readyPoll = 0
-        if assetDownloadStatus != "DOWNLOAD_FAILED", assetStatusAfterWaitSnapshot.status != .ready {
+        if assetDownloadStatus != "DOWNLOAD_FAILED",
+           assetStatusAfterWaitSnapshot.queryState == .returned,
+           assetStatusAfterWaitSnapshot.status != .ready {
             while true {
                 guard !Task.isCancelled else { break }
-                let remainingNanoseconds = UInt64(max(
-                    0,
-                    (assetReadyWaitDeadline - ProcessInfo.processInfo.systemUptime) * 1_000_000_000
-                ))
-                guard remainingNanoseconds > 0 else { break }
+                let sleepNanoseconds = min(500_000_000, remainingNanoseconds(until: assetReadyWaitDeadline))
+                guard sleepNanoseconds > 0 else { break }
                 do {
-                    try await Task.sleep(nanoseconds: min(500_000_000, remainingNanoseconds))
+                    try await Task.sleep(nanoseconds: sleepNanoseconds)
                 } catch {
                     break
                 }
                 guard ProcessInfo.processInfo.systemUptime < assetReadyWaitDeadline else { break }
                 readyPoll += 1
-                assetStatusAfterWaitSnapshot = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
+                let pollResult = await queryAssetStatus(
+                    seedBox: seedBox,
+                    deadlineUptimeSeconds: assetReadyWaitDeadline
+                )
+                assetStatusAfterWaitSnapshot = assetStatusSnapshot(from: pollResult)
                 assetStatusTimeline.append(assetStatusRecord(
                     phase: "ready_poll_\(readyPoll)",
                     snapshot: assetStatusAfterWaitSnapshot,
@@ -178,7 +224,9 @@ enum VisionSeedBoxPOCRunner {
                 if let error = assetStatusAfterWaitSnapshot.error {
                     visionFailures.append(["phase": "asset_status_poll_\(readyPoll)", "error": error.dictionary])
                 }
-                if assetStatusAfterWaitSnapshot.status == .ready || assetStatusAfterWaitSnapshot.status == .error {
+                if assetStatusAfterWaitSnapshot.queryState != .returned
+                    || assetStatusAfterWaitSnapshot.status == .ready
+                    || assetStatusAfterWaitSnapshot.status == .error {
                     break
                 }
             }
@@ -187,7 +235,11 @@ enum VisionSeedBoxPOCRunner {
         let assetReadyWaitDurationMilliseconds = assetReadyWaitStartedAt.durationMilliseconds(until: assetReadyWaitEndedAt)
 
         let assetReadyWaitOutcome: String
-        if assetStatusAfterWaitSnapshot.status == .ready {
+        if Task.isCancelled || assetStatusAfterWaitSnapshot.queryState == .cancelled {
+            assetReadyWaitOutcome = "WAIT_CANCELLED"
+        } else if assetStatusAfterWaitSnapshot.queryTimedOut {
+            assetReadyWaitOutcome = "ASSET_STATUS_QUERY_TIMEOUT"
+        } else if assetStatusAfterWaitSnapshot.status == .ready {
             assetReadyWaitOutcome = assetStatusBefore == .ready ? "ALREADY_READY" : "READY_AFTER_DOWNLOAD_OR_POLL"
         } else if assetStatusAfterWaitSnapshot.status == .error {
             assetReadyWaitOutcome = "ASSET_ERROR"
@@ -200,6 +252,16 @@ enum VisionSeedBoxPOCRunner {
         var modes: [VisionSeedBoxModeEvidence] = []
         for quality in VisionSeedBoxQuality.allCases {
             let modeStartedAt = RecognitionTimepoint.now
+            if Task.isCancelled {
+                await recordSkippedQuality(
+                    context: context,
+                    quality: quality,
+                    reason: .userCancelled,
+                    startedAt: modeStartedAt
+                )
+                modes.append(.cancelled(quality: quality, apiRevision: apiRevision))
+                continue
+            }
             if assetDownloadStatus == "DOWNLOAD_FAILED" {
                 await RecognitionDiagnostics.record(
                     context: context,
@@ -273,6 +335,7 @@ enum VisionSeedBoxPOCRunner {
             let requestStartedAt = RecognitionTimepoint.now
             let pocResult: VisionSeedBoxPOCResult?
             do {
+                try Task.checkCancellation()
                 pocResult = try await VisionSeedBoxPOC.segment(
                     image: cgImage,
                     detectorBoxTopLeft: topLeftBox,
@@ -420,11 +483,16 @@ enum VisionSeedBoxPOCRunner {
         }
 
         await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_foreground_instance_before")
-        let foregroundInstance = await runForegroundInstanceMask(
-            image: cgImage,
-            detectorBox: detection.box,
-            directory: directory
-        )
+        let foregroundInstance: VisionForegroundInstanceEvidence
+        if Task.isCancelled {
+            foregroundInstance = .cancelled
+        } else {
+            foregroundInstance = await runForegroundInstanceMask(
+                image: cgImage,
+                detectorBox: detection.box,
+                directory: directory
+            )
+        }
         if let requestStartedAt = foregroundInstance.requestStartedAt,
            let requestEndedAt = foregroundInstance.requestEndedAt {
             await RecognitionDiagnostics.record(
@@ -464,7 +532,12 @@ enum VisionSeedBoxPOCRunner {
         await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_foreground_instance_after")
 
         let assetStatusAfterStartedAt = RecognitionTimepoint.now
-        let assetStatusAfterValue = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
+        let assetStatusAfterResult = await queryAssetStatus(
+            seedBox: seedBox,
+            deadlineUptimeSeconds: ProcessInfo.processInfo.systemUptime
+                + Double(assetStatusQueryMaxMilliseconds) / 1_000
+        )
+        let assetStatusAfterValue = assetStatusSnapshot(from: assetStatusAfterResult)
         assetStatusTimeline.append(assetStatusRecord(
             phase: "after_quality_requests",
             snapshot: assetStatusAfterValue,
@@ -479,7 +552,9 @@ enum VisionSeedBoxPOCRunner {
             modelVersion: "APPLE_VISION_SEEDBOX_POC_AFTER_MODES",
             stage: .visionAssetStatus,
             startedAt: assetStatusAfterStartedAt,
-            endedAt: assetStatusAfterEndedAt
+            endedAt: assetStatusAfterEndedAt,
+            status: timingStatus(for: assetStatusAfterValue),
+            failureReason: timingFailureReason(for: assetStatusAfterValue)
         )
         await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_asset_status_after_modes")
 
@@ -513,7 +588,7 @@ enum VisionSeedBoxPOCRunner {
         detectorBox: NormalizedFishBox,
         directory: URL
     ) async -> VisionForegroundInstanceEvidence {
-        await Task.detached(priority: .userInitiated) {
+        let requestTask = Task.detached(priority: .userInitiated) {
             let request = VNGenerateForegroundInstanceMaskRequest()
             request.revision = VNGenerateForegroundInstanceMaskRequestRevision1
             request.preferBackgroundProcessing = false
@@ -524,6 +599,7 @@ enum VisionSeedBoxPOCRunner {
             )
             let requestStartedAt = RecognitionTimepoint.now
             do {
+                try Task.checkCancellation()
                 try requestHandler.perform([request])
             } catch {
                 return VisionForegroundInstanceEvidence(
@@ -684,7 +760,12 @@ enum VisionSeedBoxPOCRunner {
                     artifactEndedAt: RecognitionTimepoint.now
                 )
             }
-        }.value
+        }
+        return await withTaskCancellationHandler {
+            await requestTask.value
+        } onCancel: {
+            requestTask.cancel()
+        }
     }
 
     private static func recordSkippedVisionStages(
@@ -704,14 +785,191 @@ enum VisionSeedBoxPOCRunner {
     private static func assetStatusRecord(
         phase: String,
         snapshot: VisionSeedBoxPOC.AssetStatusSnapshot,
-        startedAt: RecognitionTimepoint
+        startedAt: RecognitionTimepoint,
+        queryStarted: Bool? = nil
     ) -> [String: Any] {
-        [
+        let didStartQuery = queryStarted ?? snapshot.queryStarted
+        return [
             "phase": phase,
             "status": snapshot.status.rawValue,
+            "query_outcome": snapshot.queryState.rawValue,
+            "query_started": didStartQuery,
+            "query_duration_ms": didStartQuery
+                ? snapshot.queryDurationMilliseconds as Any? ?? NSNull()
+                : NSNull(),
             "elapsed_ms": startedAt.durationMilliseconds(until: .now),
             "error": snapshot.error?.dictionary as Any? ?? NSNull(),
         ]
+    }
+
+    private static func timingStatus(
+        for snapshot: VisionSeedBoxPOC.AssetStatusSnapshot
+    ) -> RecognitionTimingStatus {
+        switch snapshot.queryState {
+        case .returned:
+            .success
+        case .timedOut:
+            .failure
+        case .cancelled:
+            .cancelled
+        }
+    }
+
+    private static func timingFailureReason(
+        for snapshot: VisionSeedBoxPOC.AssetStatusSnapshot
+    ) -> RecognitionFailureReason? {
+        switch snapshot.queryState {
+        case .returned:
+            nil
+        case .timedOut:
+            .runtimeUnavailable
+        case .cancelled:
+            .userCancelled
+        }
+    }
+
+    private static func remainingNanoseconds(until deadline: TimeInterval) -> UInt64 {
+        UInt64(max(0, deadline - ProcessInfo.processInfo.systemUptime) * 1_000_000_000)
+    }
+
+    private static func queryAssetStatus(
+        seedBox: NormalizedRect,
+        deadlineUptimeSeconds: TimeInterval
+    ) async -> AssetStatusQueryResult {
+        guard !Task.isCancelled else { return .cancelled(durationMilliseconds: 0, queryStarted: false) }
+
+        let gate = VisionAssetStatusQueryGate.shared
+        guard await gate.begin() else {
+            return .timedOut(durationMilliseconds: 0, queryStarted: false)
+        }
+        guard !Task.isCancelled else {
+            await gate.finish()
+            return .cancelled(durationMilliseconds: 0, queryStarted: false)
+        }
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        let queryDeadline = min(
+            deadlineUptimeSeconds,
+            startedAt + Double(assetStatusQueryMaxMilliseconds) / 1_000
+        )
+        let timeoutNanoseconds = UInt64(max(0, queryDeadline - startedAt) * 1_000_000_000)
+        guard timeoutNanoseconds > 0 else {
+            await gate.finish()
+            return .timedOut(durationMilliseconds: 0, queryStarted: false)
+        }
+
+        let (stream, continuation) = AsyncStream<AssetStatusQueryResult>.makeStream(
+            bufferingPolicy: .bufferingNewest(2)
+        )
+        let statusTask = Task.detached(priority: .utility) {
+            let snapshot = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
+            let completedAt = ProcessInfo.processInfo.systemUptime
+            await gate.finish()
+            _ = continuation.yield(.snapshot(snapshot, completedAtUptimeSeconds: completedAt))
+        }
+        let timeoutTask = Task.detached(priority: .utility) {
+            do {
+                try await Task.sleep(nanoseconds: timeoutNanoseconds)
+            } catch {
+                return
+            }
+            _ = continuation.yield(.timedOut(
+                durationMilliseconds: elapsedMilliseconds(since: startedAt),
+                queryStarted: true
+            ))
+        }
+        let outcomeTask = Task {
+            var iterator = stream.makeAsyncIterator()
+            return await iterator.next() ?? .cancelled(durationMilliseconds: 0, queryStarted: false)
+        }
+        let outcome = await withTaskCancellationHandler {
+            await outcomeTask.value
+        } onCancel: {
+            _ = continuation.yield(.cancelled(
+                durationMilliseconds: elapsedMilliseconds(since: startedAt),
+                queryStarted: true
+            ))
+            statusTask.cancel()
+            timeoutTask.cancel()
+            outcomeTask.cancel()
+        }
+        statusTask.cancel()
+        timeoutTask.cancel()
+        outcomeTask.cancel()
+        continuation.finish()
+        if Task.isCancelled {
+            return .cancelled(durationMilliseconds: elapsedMilliseconds(since: startedAt), queryStarted: true)
+        }
+        switch outcome {
+        case .snapshot(let snapshot, completedAtUptimeSeconds: let completedAt):
+            let duration = max(0, completedAt - startedAt) * 1_000
+            guard completedAt < queryDeadline else {
+                return .timedOut(durationMilliseconds: duration, queryStarted: true)
+            }
+            let completedSnapshot = VisionSeedBoxPOC.AssetStatusSnapshot(
+                status: snapshot.status,
+                error: snapshot.error,
+                queryState: .returned,
+                queryDurationMilliseconds: duration,
+                queryStarted: true
+            )
+            return .snapshot(completedSnapshot, completedAtUptimeSeconds: completedAt)
+        case .timedOut(durationMilliseconds: _, queryStarted: let queryStarted):
+            return .timedOut(durationMilliseconds: elapsedMilliseconds(since: startedAt), queryStarted: queryStarted)
+        case .cancelled(durationMilliseconds: _, queryStarted: let queryStarted):
+            return .cancelled(durationMilliseconds: elapsedMilliseconds(since: startedAt), queryStarted: queryStarted)
+        }
+    }
+
+    private static func assetStatusSnapshot(from result: AssetStatusQueryResult) -> VisionSeedBoxPOC.AssetStatusSnapshot {
+        switch result {
+        case .snapshot(let snapshot, _):
+            snapshot
+        case .timedOut(durationMilliseconds: let duration, queryStarted: let queryStarted):
+            let error = NSError(
+                domain: "Yujian.VisionAssetStatusQuery",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Vision asset status query exceeded its monotonic deadline or an earlier query is still unresolved."]
+            )
+            VisionSeedBoxPOC.AssetStatusSnapshot(
+                status: .unknown,
+                error: VisionErrorDetails(error: error),
+                queryState: .timedOut,
+                queryDurationMilliseconds: duration,
+                queryStarted: queryStarted
+            )
+        case .cancelled(durationMilliseconds: let duration, queryStarted: let queryStarted):
+            VisionSeedBoxPOC.AssetStatusSnapshot(
+                status: .unknown,
+                error: nil,
+                queryState: .cancelled,
+                queryDurationMilliseconds: duration,
+                queryStarted: queryStarted
+            )
+        }
+    }
+
+    private static func elapsedMilliseconds(since startedAt: TimeInterval) -> Double {
+        max(0, ProcessInfo.processInfo.systemUptime - startedAt) * 1_000
+    }
+
+    private static func recordSkippedQuality(
+        context: RecognitionTimingContext,
+        quality: VisionSeedBoxQuality,
+        reason: RecognitionFailureReason,
+        startedAt: RecognitionTimepoint
+    ) async {
+        let modelVersion = "APPLE_VISION_SEEDBOX_POC_\(quality.rawValue.uppercased())"
+        await RecognitionDiagnostics.record(
+            context: context,
+            modelVersion: modelVersion,
+            stage: .visionQualityLevel,
+            startedAt: startedAt,
+            endedAt: startedAt,
+            status: .skipped,
+            failureReason: reason
+        )
+        await RecognitionDiagnostics.recordSkipped(context: context, modelVersion: modelVersion, stage: .visionSegmentation, reason: reason)
+        await RecognitionDiagnostics.recordSkipped(context: context, modelVersion: modelVersion, stage: .maskOutputReady, reason: reason)
     }
 
     private static func hardwareModel() -> String {
@@ -942,6 +1200,10 @@ enum VisionSeedBoxPOCRunner {
             reportStatus = "FOREGROUND_INSTANCE_MASK_RETURNED"
         } else if modes.contains(where: { $0.status.hasPrefix("MASK_OUTPUT") }) {
             reportStatus = "SEEDBOX_RUNTIME_MASKS_RETURNED"
+        } else if assetReadyWaitOutcome == "WAIT_CANCELLED"
+            || assetStatusTimeline.contains(where: { $0["query_outcome"] as? String == "CANCELLED" })
+            || foregroundInstanceMask["status"] as? String == "CANCELLED" {
+            reportStatus = "SEEDBOX_CANCELLED"
         } else if assetDownloadStatus == "DOWNLOAD_FAILED" {
             reportStatus = "SEEDBOX_ASSET_DOWNLOAD_FAILED"
         } else if modes.isEmpty {
@@ -988,6 +1250,7 @@ enum VisionSeedBoxPOCRunner {
             "vision_asset_status_after": assetStatusAfter as Any? ?? NSNull(),
             "vision_asset_ready_wait_duration_ms": assetReadyWaitDurationMilliseconds,
             "vision_asset_ready_wait_max_ms": assetReadyWaitMaxMilliseconds,
+            "vision_asset_status_query_max_ms": assetStatusQueryMaxMilliseconds,
             "vision_asset_status_timeline": assetStatusTimeline,
             "vision_failures": visionFailures,
             "vision_api_revision": apiRevision as Any? ?? NSNull(),
@@ -1013,6 +1276,29 @@ enum VisionSeedBoxPOCRunner {
               let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         else { return }
         try? data.write(to: directory.appendingPathComponent("vision-seedbox-poc.json"), options: .atomic)
+    }
+}
+
+@available(iOS 27.0, *)
+private enum AssetStatusQueryResult: Sendable {
+    case snapshot(VisionSeedBoxPOC.AssetStatusSnapshot, completedAtUptimeSeconds: TimeInterval)
+    case timedOut(durationMilliseconds: Double, queryStarted: Bool)
+    case cancelled(durationMilliseconds: Double, queryStarted: Bool)
+}
+
+private actor VisionAssetStatusQueryGate {
+    static let shared = VisionAssetStatusQueryGate()
+
+    private var hasUnresolvedQuery = false
+
+    func begin() -> Bool {
+        guard !hasUnresolvedQuery else { return false }
+        hasUnresolvedQuery = true
+        return true
+    }
+
+    func finish() {
+        hasUnresolvedQuery = false
     }
 }
 
@@ -1050,6 +1336,22 @@ private struct VisionForegroundInstanceEvidence: Sendable {
     let requestEndedAt: RecognitionTimepoint?
     let artifactStartedAt: RecognitionTimepoint?
     let artifactEndedAt: RecognitionTimepoint?
+
+    static var cancelled: Self {
+        Self(
+            status: "CANCELLED",
+            apiRevision: VNGenerateForegroundInstanceMaskRequestRevision1,
+            instanceCount: 0,
+            selectedInstanceIndex: nil,
+            detectorBoxOverlapIoU: nil,
+            artifact: nil,
+            error: nil,
+            requestStartedAt: nil,
+            requestEndedAt: nil,
+            artifactStartedAt: nil,
+            artifactEndedAt: nil
+        )
+    }
 
     var dictionary: [String: Any] {
         let allStagesEndedAt = artifactEndedAt ?? requestEndedAt
@@ -1184,6 +1486,28 @@ private struct VisionSeedBoxModeEvidence {
             restoredMaskFile: nil,
             overlayFile: nil,
             failureCode: "ASSET_STATUS_\(status.uppercased())"
+        )
+    }
+
+    static func cancelled(quality: VisionSeedBoxQuality, apiRevision: String) -> Self {
+        Self(
+            qualityLevel: quality.rawValue,
+            status: "SKIPPED_CANCELLED",
+            apiRevision: apiRevision,
+            durationMilliseconds: 0,
+            maskWidth: nil,
+            maskHeight: nil,
+            restoredWidth: nil,
+            restoredHeight: nil,
+            pixelFormat: nil,
+            foregroundAreaRatio: nil,
+            foregroundWithinDetectorBoxShare: nil,
+            detectorBoxForegroundCoverage: nil,
+            outsideBoxForegroundRatio: nil,
+            rawMaskFile: nil,
+            restoredMaskFile: nil,
+            overlayFile: nil,
+            failureCode: "USER_CANCELLED"
         )
     }
 

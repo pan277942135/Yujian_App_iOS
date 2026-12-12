@@ -42,9 +42,34 @@ enum VisionSeedBoxPOC {
         case unknown
     }
 
+    enum AssetStatusQueryState: String, Sendable {
+        case returned = "RETURNED"
+        case timedOut = "TIMED_OUT"
+        case cancelled = "CANCELLED"
+    }
+
     struct AssetStatusSnapshot: Sendable {
         let status: AssetStatus
         let error: VisionErrorDetails?
+        let queryState: AssetStatusQueryState
+        let queryDurationMilliseconds: Double?
+        let queryStarted: Bool
+
+        var queryTimedOut: Bool { queryState == .timedOut }
+
+        init(
+            status: AssetStatus,
+            error: VisionErrorDetails?,
+            queryState: AssetStatusQueryState = .returned,
+            queryDurationMilliseconds: Double? = nil,
+            queryStarted: Bool = true
+        ) {
+            self.status = status
+            self.error = error
+            self.queryState = queryState
+            self.queryDurationMilliseconds = queryDurationMilliseconds
+            self.queryStarted = queryStarted
+        }
     }
 
     static func assetStatus(seedBox: NormalizedRect) async -> AssetStatusSnapshot {
@@ -104,6 +129,7 @@ enum VisionSeedBoxPOC {
         let request = GenerateIterativeSegmentationRequest(seedBox: visionBox)
         request.qualityLevel = quality.requestValue
         let revision = request.revision
+        try Task.checkCancellation()
         let observation = try await request.perform(on: image)
         return VisionSeedBoxPOCResult(
             observation: observation,

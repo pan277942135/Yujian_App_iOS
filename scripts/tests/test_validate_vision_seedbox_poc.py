@@ -77,9 +77,10 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
             "vision_asset_ready_wait_outcome": "READY_AFTER_DOWNLOAD_OR_POLL",
             "vision_asset_ready_wait_duration_ms": 0.1,
             "vision_asset_ready_wait_max_ms": 8000,
+            "vision_asset_status_query_max_ms": 2000,
             "vision_asset_status_timeline": [
-                {"phase": "before_download", "status": "notReady", "elapsed_ms": 0.1, "error": None},
-                {"phase": "immediately_after_download", "status": "ready", "elapsed_ms": 1.0, "error": None},
+                {"phase": "before_download", "status": "notReady", "query_outcome": "RETURNED", "query_started": True, "query_duration_ms": 0.1, "elapsed_ms": 0.1, "error": None},
+                {"phase": "immediately_after_download", "status": "ready", "query_outcome": "RETURNED", "query_started": True, "query_duration_ms": 0.9, "elapsed_ms": 1.0, "error": None},
             ],
             "vision_failures": [],
             "foreground_instance_mask": {
@@ -148,6 +149,9 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report["vision_asset_status_timeline"].append({
             "phase": "ready_poll_16",
             "status": "notReady",
+            "query_outcome": "RETURNED",
+            "query_started": True,
+            "query_duration_ms": 100.0,
             "elapsed_ms": 7_999.0,
             "error": None,
         })
@@ -159,6 +163,101 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
 
         self.assertEqual(result["quality_request_count"], 0)
         self.assertEqual(result["asset_status_after_wait"], "notReady")
+
+    def test_accepts_bounded_status_query_timeout_without_seedbox_requests(self):
+        self.write_report(mode_status="SKIPPED_ASSET_NOT_READY")
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["status"] = "SEEDBOX_ASSET_NOT_READY"
+        report["vision_asset_status_after_download"] = "unknown"
+        report["vision_asset_status_after_ready_wait"] = "unknown"
+        report["vision_asset_ready_wait_outcome"] = "ASSET_STATUS_QUERY_TIMEOUT"
+        report["vision_asset_ready_wait_duration_ms"] = 8_000
+        report["vision_asset_status_timeline"].append({
+            "phase": "immediately_after_download",
+            "status": "unknown",
+            "query_outcome": "TIMED_OUT",
+            "query_started": True,
+            "query_duration_ms": 2_000,
+            "elapsed_ms": 8_000,
+            "error": {"domain": "Yujian.VisionAssetStatusQuery", "code": 1},
+        })
+        for mode in report["quality_modes"]:
+            mode["duration_ms"] = 0
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        result = validate(self.root, IOS_27_RUNTIME)
+
+        self.assertEqual(result["quality_request_count"], 0)
+        self.assertEqual(result["asset_ready_wait_outcome"], "ASSET_STATUS_QUERY_TIMEOUT")
+
+    def test_rejects_status_query_duration_over_its_deadline(self):
+        self.write_report()
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["vision_asset_status_timeline"][0]["query_duration_ms"] = 2_251
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "per-query deadline"):
+            validate(self.root, IOS_27_RUNTIME)
+
+    def test_accepts_cancelled_vision_query_without_starting_quality_requests(self):
+        self.write_report(mode_status="SKIPPED_CANCELLED")
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["status"] = "SEEDBOX_CANCELLED"
+        report["vision_asset_status_after_ready_wait"] = "unknown"
+        report["vision_asset_ready_wait_outcome"] = "WAIT_CANCELLED"
+        report["vision_asset_status_timeline"].append({
+            "phase": "ready_poll_1",
+            "status": "unknown",
+            "query_outcome": "CANCELLED",
+            "query_started": True,
+            "query_duration_ms": 10.0,
+            "elapsed_ms": 10.0,
+            "error": None,
+        })
+        report["foreground_instance_mask"]["status"] = "CANCELLED"
+        for mode in report["quality_modes"]:
+            mode["duration_ms"] = 0
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        result = validate(self.root, IOS_27_RUNTIME)
+
+        self.assertEqual(result["status"], "SEEDBOX_CANCELLED")
+        self.assertEqual(result["quality_request_count"], 0)
+
+    def test_accepts_preflight_status_timeout_without_downloading_or_probing(self):
+        self.write_report(mode_status="SKIPPED_ASSET_NOT_READY")
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["status"] = "SEEDBOX_ASSET_NOT_READY"
+        report["vision_asset_status_before"] = "unknown"
+        report["vision_asset_download_status"] = "ASSET_STATUS_QUERY_TIMEOUT"
+        report["vision_asset_download_duration_ms"] = 0
+        report["vision_asset_download_failure_code"] = "STATUS_QUERY_TIMED_OUT_BEFORE_DOWNLOAD"
+        report["vision_asset_status_after_download"] = "unknown"
+        report["vision_asset_status_after_ready_wait"] = "unknown"
+        report["vision_asset_ready_wait_outcome"] = "ASSET_STATUS_QUERY_TIMEOUT"
+        report["vision_asset_ready_wait_duration_ms"] = 0
+        report["vision_asset_status_timeline"][0].update({"status": "unknown", "query_outcome": "TIMED_OUT", "query_duration_ms": 2_000})
+        report["vision_asset_status_timeline"].append({
+            "phase": "after_download_not_run_status_query_failed",
+            "status": "unknown",
+            "query_outcome": "TIMED_OUT",
+            "query_started": False,
+            "query_duration_ms": None,
+            "elapsed_ms": 1.0,
+            "error": {"domain": "Yujian.VisionAssetStatusQuery", "code": 1},
+        })
+        for mode in report["quality_modes"]:
+            mode["duration_ms"] = 0
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        result = validate(self.root, IOS_27_RUNTIME)
+
+        self.assertEqual(result["asset_download_status"], "ASSET_STATUS_QUERY_TIMEOUT")
+        self.assertEqual(result["quality_request_count"], 0)
 
     def test_rejects_any_quality_request_while_assets_are_unready(self):
         self.write_report(mode_status="REQUEST_FAILED")

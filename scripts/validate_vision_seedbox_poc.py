@@ -90,7 +90,13 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
         if not isinstance(report.get(field), str) or not report[field]:
             raise ValueError(f"POC report {field} is missing")
     download_status = report.get("vision_asset_download_status")
-    if download_status not in {"NOT_REQUIRED_ALREADY_READY", "DOWNLOAD_COMPLETED", "DOWNLOAD_FAILED"}:
+    if download_status not in {
+        "NOT_REQUIRED_ALREADY_READY",
+        "DOWNLOAD_COMPLETED",
+        "DOWNLOAD_FAILED",
+        "ASSET_STATUS_QUERY_TIMEOUT",
+        "ASSET_STATUS_QUERY_CANCELLED",
+    }:
         raise ValueError("POC report asset download status is missing or invalid")
     download_duration = report.get("vision_asset_download_duration_ms")
     if not isinstance(download_duration, (int, float)) or isinstance(download_duration, bool) or not math.isfinite(download_duration) or download_duration < 0:
@@ -98,19 +104,26 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
     if report.get("download_time_included_in_quality_request_duration") is not False:
         raise ValueError("asset download time must be reported separately from quality request durations")
     download_failure = report.get("vision_asset_download_failure_code")
-    if download_status == "DOWNLOAD_FAILED" and not isinstance(download_failure, str):
+    if download_status in {"DOWNLOAD_FAILED", "ASSET_STATUS_QUERY_TIMEOUT", "ASSET_STATUS_QUERY_CANCELLED"} and not isinstance(download_failure, str):
         raise ValueError("failed asset download is missing its failure code")
     ready_wait_duration = report.get("vision_asset_ready_wait_duration_ms")
     if not isinstance(ready_wait_duration, (int, float)) or isinstance(ready_wait_duration, bool) or not math.isfinite(ready_wait_duration) or ready_wait_duration < 0:
         raise ValueError("POC report asset ready wait duration is missing or invalid")
-    if ready_wait_duration > report.get("vision_asset_ready_wait_max_ms", 5_000) + 1_000:
+    ready_wait_max = report.get("vision_asset_ready_wait_max_ms", 5_000)
+    if not isinstance(ready_wait_max, int) or isinstance(ready_wait_max, bool) or ready_wait_max <= 0:
+        raise ValueError("POC report asset ready wait maximum is invalid")
+    if ready_wait_duration > ready_wait_max + 250:
         raise ValueError("asset ready wait exceeded its finite timeout")
+    status_query_max = report.get("vision_asset_status_query_max_ms")
+    if not isinstance(status_query_max, int) or isinstance(status_query_max, bool) or status_query_max <= 0:
+        raise ValueError("POC report asset status query maximum is invalid")
     ready_wait_outcome = report.get("vision_asset_ready_wait_outcome")
     if ready_wait_outcome not in {
         "ALREADY_READY",
         "READY_AFTER_DOWNLOAD_OR_POLL",
         "ASSET_ERROR",
         "WAIT_CANCELLED",
+        "ASSET_STATUS_QUERY_TIMEOUT",
         "ASSET_NOT_READY_TIMEOUT",
         "NOT_RUN",
     }:
@@ -118,6 +131,7 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
     if report.get("vision_asset_status_after_ready_wait") == "ready" and ready_wait_outcome not in {
         "ALREADY_READY",
         "READY_AFTER_DOWNLOAD_OR_POLL",
+        "WAIT_CANCELLED",
     }:
         raise ValueError("ready asset status does not match the wait outcome")
     status_timeline = report.get("vision_asset_status_timeline")
@@ -127,10 +141,29 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
     for entry in status_timeline:
         if not isinstance(entry, dict) or not isinstance(entry.get("phase"), str) or not isinstance(entry.get("status"), str):
             raise ValueError("asset status timeline contains an invalid entry")
+        if entry.get("query_outcome") not in {"RETURNED", "TIMED_OUT", "CANCELLED"}:
+            raise ValueError("asset status timeline query outcome is invalid")
+        if entry["query_outcome"] in {"TIMED_OUT", "CANCELLED"} and entry["status"] != "unknown":
+            raise ValueError("incomplete asset status query must report an unknown status")
+        query_started = entry.get("query_started")
+        if not isinstance(query_started, bool):
+            raise ValueError("asset status timeline query_started flag is invalid")
+        query_duration = entry.get("query_duration_ms")
+        if query_started:
+            if not isinstance(query_duration, (int, float)) or isinstance(query_duration, bool) or not math.isfinite(query_duration) or query_duration < 0:
+                raise ValueError("asset status query duration is missing or invalid")
+            if query_duration > status_query_max + 250:
+                raise ValueError("asset status query exceeded its per-query deadline")
+        elif query_duration is not None:
+            raise ValueError("asset status timeline reports a duration for a query that did not start")
         elapsed = entry.get("elapsed_ms")
         if not isinstance(elapsed, (int, float)) or isinstance(elapsed, bool) or not math.isfinite(elapsed) or elapsed < last_elapsed:
             raise ValueError("asset status timeline elapsed time is invalid")
         last_elapsed = elapsed
+    if ready_wait_outcome == "ASSET_STATUS_QUERY_TIMEOUT" and not any(
+        entry.get("query_outcome") == "TIMED_OUT" for entry in status_timeline
+    ):
+        raise ValueError("asset status query timeout is missing timed out query evidence")
     vision_failures = report.get("vision_failures")
     if not isinstance(vision_failures, list) or any(not isinstance(item, dict) for item in vision_failures):
         raise ValueError("POC report Vision failure details are invalid")
@@ -185,6 +218,19 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
     if foreground.get("production_mask_admitted") is not False:
         raise ValueError("diagnostic foreground mask must not be admitted into production")
 
+    cancelled = (
+        ready_wait_outcome == "WAIT_CANCELLED"
+        or download_status == "ASSET_STATUS_QUERY_CANCELLED"
+        or any(entry.get("query_outcome") == "CANCELLED" for entry in status_timeline)
+        or foreground_status == "CANCELLED"
+        or any(mode.get("status") == "SKIPPED_CANCELLED" for mode in by_quality.values())
+    )
+    if not foreground_mask_count and not returned_mask_count:
+        if cancelled and report.get("status") != "SEEDBOX_CANCELLED":
+            raise ValueError("cancelled Vision POC must identify cancellation in its report status")
+        if not cancelled and report.get("status") == "SEEDBOX_CANCELLED":
+            raise ValueError("Vision POC reports cancellation without cancellation evidence")
+
     if download_status != "DOWNLOAD_FAILED" and report.get("vision_asset_status_after_ready_wait") != "ready":
         attempted_qualities = [
             quality for quality, mode in by_quality.items()
@@ -200,7 +246,10 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
     if not foreground_mask_count and returned_mask_count and report.get("status") != "SEEDBOX_RUNTIME_MASKS_RETURNED":
         raise ValueError("report status does not match the SeedBox mask artifacts")
     if not foreground_mask_count and not returned_mask_count:
-        if download_status == "DOWNLOAD_FAILED":
+        if cancelled:
+            if report.get("status") != "SEEDBOX_CANCELLED":
+                raise ValueError("cancelled Vision POC status is invalid")
+        elif download_status == "DOWNLOAD_FAILED":
             if report.get("status") != "SEEDBOX_ASSET_DOWNLOAD_FAILED":
                 raise ValueError("report does not identify the asset download blocker")
         elif report.get("vision_asset_status_after_ready_wait") != "ready":

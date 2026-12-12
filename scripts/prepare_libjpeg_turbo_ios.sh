@@ -36,37 +36,43 @@ try:
     expected = json.loads(identity_path.read_text(encoding="utf-8"))
     cached = json.loads(manifest_path.read_text(encoding="utf-8"))
     libraries = plistlib.loads(plist_path.read_bytes())["AvailableLibraries"]
-except (OSError, KeyError, ValueError):
+    if not isinstance(expected, dict) or not isinstance(cached, dict) or not isinstance(libraries, list):
+        raise ValueError("cached build metadata has an invalid structure")
+    if any(not isinstance(library, dict) for library in libraries):
+        raise ValueError("cached XCFramework library metadata is invalid")
+    if cached.get("fingerprint") != expected.get("fingerprint"):
+        raise ValueError("cached build identity does not match the current toolchain")
+    device_ok = any(
+        library.get("SupportedPlatform") == "ios"
+        and not library.get("SupportedPlatformVariant")
+        and "arm64" in library.get("SupportedArchitectures", [])
+        for library in libraries
+    )
+    simulator_ok = any(
+        library.get("SupportedPlatform") == "ios"
+        and library.get("SupportedPlatformVariant") == "simulator"
+        and {"arm64", "x86_64"}.issubset(library.get("SupportedArchitectures", []))
+        for library in libraries
+    )
+    outputs = cached.get("outputs_sha256")
+    if not isinstance(outputs, dict) or not outputs:
+        raise ValueError("cached output hashes are missing")
+    actual_files = {
+        path.relative_to(repo_root).as_posix(): path
+        for directory in (repo_root / "Native" / "libjpeg-turbo.xcframework", repo_root / "Native" / "include")
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+    if set(outputs) != set(actual_files):
+        raise ValueError("cached output files do not match the manifest")
+    for relative_path, path in actual_files.items():
+        if hashlib.sha256(path.read_bytes()).hexdigest() != outputs[relative_path]:
+            raise ValueError(f"cached output hash mismatch: {relative_path}")
+    if not device_ok or not simulator_ok:
+        raise ValueError("cached XCFramework architectures are incomplete")
+except Exception:
     raise SystemExit(1)
-if cached.get("fingerprint") != expected.get("fingerprint"):
-    raise SystemExit(1)
-device_ok = any(
-    library.get("SupportedPlatform") == "ios"
-    and not library.get("SupportedPlatformVariant")
-    and "arm64" in library.get("SupportedArchitectures", [])
-    for library in libraries
-)
-simulator_ok = any(
-    library.get("SupportedPlatform") == "ios"
-    and library.get("SupportedPlatformVariant") == "simulator"
-    and {"arm64", "x86_64"}.issubset(library.get("SupportedArchitectures", []))
-    for library in libraries
-)
-outputs = cached.get("outputs_sha256")
-if not isinstance(outputs, dict) or not outputs:
-    raise SystemExit(1)
-actual_files = {
-    path.relative_to(repo_root).as_posix(): path
-    for directory in (repo_root / "Native" / "libjpeg-turbo.xcframework", repo_root / "Native" / "include")
-    for path in directory.rglob("*")
-    if path.is_file()
-}
-if set(outputs) != set(actual_files):
-    raise SystemExit(1)
-for relative_path, path in actual_files.items():
-    if hashlib.sha256(path.read_bytes()).hexdigest() != outputs[relative_path]:
-        raise SystemExit(1)
-raise SystemExit(0 if device_ok and simulator_ok else 1)
+raise SystemExit(0)
 PY
   then
     cp "$cache_manifest" "$artifact_directory/libjpeg-turbo-ios-build.json"
