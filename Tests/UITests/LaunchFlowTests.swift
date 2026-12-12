@@ -153,7 +153,9 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(saveAlert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "回读")).firstMatch.exists)
         saveAlert.buttons["完成"].tap()
 
-        app.buttons["open-recognition-result-form"].tap()
+        let recognitionResultButton = app.buttons["recognition-result"]
+        XCTAssertTrue(recognitionResultButton.waitForExistence(timeout: 10))
+        recognitionResultButton.tap()
         let duplicateSaveButton = app.buttons["save-catch"]
         XCTAssertTrue(duplicateSaveButton.waitForExistence(timeout: 10))
         duplicateSaveButton.tap()
