@@ -135,7 +135,7 @@ actor NativeFishRecognitionRuntime {
             height: image.height,
             bytes: Data(image.pixels),
             attributes: [
-                "decoder": "ImageIO CGImageSource + CoreGraphics",
+                "decoder": image.decoderIdentity,
                 "orientation": "upright_after_exif_transform",
                 "color_space": "sRGB",
                 "alpha_handling": "premultipliedLast_rendered_then_RGB_channels_copied",

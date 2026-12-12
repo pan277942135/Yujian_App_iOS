@@ -187,7 +187,7 @@ jobs:
           path: Packages/YujianDomain/.build
           key: ios-yujian-domain-${{ runner.os }}-${{ runner.arch }}-${{ steps.domain-key.outputs.fingerprint }}-${{ github.sha }}
       - name: Save validated CocoaPods download and spec cache
-        if: ${{ success() && github.event_name != 'pull_request' && steps.cocoapods-cache.outputs.cache-hit != 'true' }}
+        if: ${{ success() && steps.cocoapods-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |

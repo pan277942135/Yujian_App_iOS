@@ -277,7 +277,10 @@ def run_experiments(
         e01_pass = photo_sha256_matches and e01_metrics is not None and e01_metrics["sha256_equal"]
         e01 = {
             "status": "PASS" if e01_pass else "FAIL",
-            "decoder_pair": ["ImageIO/CoreGraphics", "Pillow/ImageOps"],
+            "decoder_pair": [
+                canonical_metadata.get("attributes", {}).get("decoder", "unknown"),
+                "Pillow/ImageOps",
+            ],
             "ios_canonical": {"width": canonical_width, "height": canonical_height},
             "pillow_canonical": {"width": original.width, "height": original.height},
             "same_dimensions": (canonical_width, canonical_height) == original.size,
@@ -289,7 +292,7 @@ def run_experiments(
         e02_metrics = float_metrics(_load_float32(pillow_detector_tensor), _load_float32(detector_tensor))
         e02 = {
             "status": "PASS" if passes(e02_metrics, DETECTOR_THRESHOLDS) else "FAIL",
-            "fixed_input": "same ImageIO/CoreGraphics canonical RGB8 pixels",
+            "fixed_input": "same canonical RGB8 pixels",
             "comparison": "Pillow detector resize/letterbox vs iOS detector tensor",
             "metrics": _tensor_threshold_result(e02_metrics, DETECTOR_THRESHOLDS),
         }

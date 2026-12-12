@@ -31,6 +31,10 @@ swift --version | tee "$artifact_directory/swift-version.txt"
 xcrun --sdk iphonesimulator --show-sdk-version | tee "$artifact_directory/ios-simulator-sdk-version.txt"
 finish_phase
 
+begin_phase prepare_libjpeg_turbo
+bash "$repo_root/scripts/prepare_libjpeg_turbo_ios.sh" "$artifact_directory"
+finish_phase
+
 begin_phase xcodegen
 xcodegen generate --spec "$repo_root/project.yml"
 finish_phase
@@ -76,6 +80,7 @@ if [[ -f "$runtime_pods_directory/onnxruntime-c/onnxruntime-c.podspec" \
   # versions, remote pod checksums and graph against the checked-in template.
   begin_phase pod_install_local_spec_refresh
   pod install --project-directory="$repo_root" \
+    --no-repo-update \
     | tee "$artifact_directory/pod-install-local-spec-refresh.log"
   finish_phase
   begin_phase validate_materialized_pod_lock
@@ -87,11 +92,13 @@ if [[ -f "$runtime_pods_directory/onnxruntime-c/onnxruntime-c.podspec" \
   finish_phase
   begin_phase pod_install_deployment
   pod install --deployment --project-directory="$repo_root" \
+    --no-repo-update \
     | tee "$artifact_directory/pod-install.log"
   finish_phase
 else
   begin_phase pod_install_deployment
   pod install --deployment --project-directory="$repo_root" \
+    --no-repo-update \
     | tee "$artifact_directory/pod-install.log"
   finish_phase
 fi

@@ -1,5 +1,7 @@
 # Xcode
 DerivedData/
+Native/libjpeg-turbo.xcframework/
+Native/include/
 YujianApp.xcodeproj/
 *.xcuserstate
 xcuserdata/
