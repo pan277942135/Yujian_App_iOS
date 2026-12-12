@@ -23,14 +23,19 @@ pod install --deployment --project-directory="$repo_root" | tee "$artifact_direc
 )
 
 set -o pipefail
-YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
-  -workspace "$repo_root/YujianApp.xcworkspace" \
-  -scheme YujianApp \
-  -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$derived_data_directory" \
-  YUJIAN_SOURCE_SHA="$source_sha" \
-  CODE_SIGNING_ALLOWED=NO \
-  build | tee "$artifact_directory/ios-build.log"
+if [[ "${YUJIAN_SKIP_GENERIC_SIMULATOR_BUILD:-0}" == "1" ]]; then
+  printf 'Generic Simulator build skipped; the selected-device xcodebuild test builds the app under test.\n' \
+    | tee "$artifact_directory/ios-build.log"
+else
+  YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
+    -workspace "$repo_root/YujianApp.xcworkspace" \
+    -scheme YujianApp \
+    -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$derived_data_directory" \
+    YUJIAN_SOURCE_SHA="$source_sha" \
+    CODE_SIGNING_ALLOWED=NO \
+    build | tee "$artifact_directory/ios-build.log"
+fi
 
 device_id="$(xcrun simctl list devices available -j | python3 -c 'import json,os,re,sys; d=json.load(sys.stdin)["devices"]; required=os.environ.get("YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR"); devices=((runtime,x) for runtime,group in d.items() for x in group if x["isAvailable"] and x["name"].startswith("iPhone") and (not required or (re.search(r"iOS-(\d+)",runtime) and re.search(r"iOS-(\d+)",runtime).group(1)==required))); item=next(devices,None); print(item[1]["udid"] if item else ""); sys.exit(0 if item else 1)')"
 if [[ -z "$device_id" ]]; then

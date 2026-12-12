@@ -87,6 +87,7 @@ jobs:
       - name: Run app build and Simulator regression
         env:
           YUJIAN_ALLOW_MODEL_REFERENCE_PARITY_FAILURE: "1"
+          YUJIAN_SKIP_GENERIC_SIMULATOR_BUILD: "1"
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
       - name: Upload fast validation evidence
         if: always()
