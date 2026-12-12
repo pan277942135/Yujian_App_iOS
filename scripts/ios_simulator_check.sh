@@ -32,6 +32,13 @@ else
   pod install --deployment --project-directory="$repo_root" \
     | tee "$artifact_directory/pod-install.log"
 fi
+simulator_sdk_major="$(xcrun --sdk iphonesimulator --show-sdk-version | cut -d. -f1)"
+if [[ "$simulator_sdk_major" =~ ^[0-9]+$ && "$simulator_sdk_major" -ge 27 ]]; then
+  python3 scripts/adjust_pods_deployment_target.py \
+    --pods-project "$repo_root/Pods/Pods.xcodeproj/project.pbxproj" \
+    --app-project-config "$repo_root/project.yml" \
+    | tee "$artifact_directory/pods-deployment-target-adjustment.json"
+fi
 (
   cd "$repo_root"
   sha256sum -c Models/SHA256SUMS
