@@ -1,0 +1,21 @@
+{
+  "classification": "C_DEVICE_BUILD_PASS_SIGNING_BLOCKED",
+  "product_source_sha": "09c0f7104d550739defcaa451158d3fb5312ab30",
+  "bundle_id": "com.yujian.ai.ios",
+  "version": "0.1.0",
+  "minimum_ios": "17.0",
+  "iphoneos_sdk": "27.1",
+  "architectures": ["arm64"],
+  "archive_pass": true,
+  "ipa_created": false,
+  "signing_status": "UNSIGNED_CODE_SIGNING_DISABLED",
+  "valid_signing_identity_count": 0,
+  "provisioning_profile_count": 0,
+  "archive_artifact": "YujianApp-unsigned.xcarchive.zip",
+  "archive_sha256": "c3cfb51297fde227761ec703c25d5d19561ec75dc88acbd10178b16093580e36",
+  "action_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48993950951",
+  "model_assets": {
+    "detector_sha256": "98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1",
+    "classifier_sha256": "29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18"
+  }
+}

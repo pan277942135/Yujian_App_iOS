@@ -1,0 +1,146 @@
+{
+  "task_id": "YUJIAN_IOS_NATIVE_MIGRATION_GOAL_V1_0_R1_2_V2",
+  "overall_status": "PARTIAL",
+  "overall_detail": "D4 fast Simulator acceptance passes on d07 with three exact-cache warm runs; A strict cross-runtime parity, B real fish mask, and C signing/IPA remain explicitly gated.",
+  "candidate_level": "LEVEL_1_DIAGNOSTIC_CANDIDATE",
+  "source_identities": {
+    "ios_product_source_sha": "e66d6e3309940ad5b9a07138fa9b1b7933d4de90",
+    "ios_a_and_c_test_source_sha": "09c0f7104d550739defcaa451158d3fb5312ab30",
+    "ios_d_ci_source_sha": "d07b23b158b0851d35b05454ece38c97bbe6f0f0",
+    "ios_candidate_base_main_sha": "ee948fa794ff6073a117d1614774298ef7e8e8aa",
+    "android_main_at_latest_source_recheck_sha": "273c4baa5b64784e75f1325b79136febec7c0aaf",
+    "android_runtime_product_source_sha": "e8b05e5bf2bd95bdae74bba3d816eb68aefeaf0c",
+    "android_diagnostic_source_sha": "468eaa74e669098408238fe4e5457cfcc454dae7",
+    "ios_d_ci_baseline_source_sha": "94f8a15673f3eb773fb6fc1080357c2bb01e560b",
+    "ios_d_ci_candidate_sha": "d07b23b158b0851d35b05454ece38c97bbe6f0f0"
+  },
+  "delivery_lines": {
+    "A_recognition": {
+      "status": "PARTIAL",
+      "gates": {
+        "A01_failure_reproduction": "PASS",
+        "A02_canonical_pixel_contract": "PARTIAL",
+        "A03_same_tensor_runtime": "PASS",
+        "A04_model_reference_parity": "PARTIAL",
+        "A05_android_real_runtime": "PASS",
+        "A06_android_ios_parity": "PARTIAL",
+        "A07_single_fish_business_contract": "PARTIAL",
+        "A08_result_candidate_flow": "PASS",
+        "A09_save_readback": "PASS",
+        "A10_production_admission": "BLOCKED"
+      },
+      "evidence": [
+        "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48994002942",
+        "https://github.com/pan277942135/Yujian_App_Aistudio/actions/runs/49002849611",
+        "https://github.com/pan277942135/Yujian_App_Aistudio/actions/runs/49002849611/artifacts/16629204427"
+      ],
+      "details": {
+        "android_api36_x86_64_real_runtime": "Production detector/classifier executed; one instrumentation test passed; single-fish gate READY; top-1 yellow_catfish.",
+        "same_tensor_runtime": "E03 ONNX and E07 TFLite numerical runtime checks pass.",
+        "cross_runtime": "Strict overall parity fails E01, E02, E06, and E08; E03/E04/E05/E07 pass.",
+        "e01_pixel_delta": "101262 of 691200 pixels differ; 199192 bytes differ; max channel delta 20; mean 0.1260354.",
+        "e08_top3": "Android [yellow_catfish, snakehead, blunt_snout_bream]; iOS [yellow_catfish, chinese_catfish, snakehead].",
+        "result_flow": "Two unit and five UI tests passed on iOS; result correction, save, relaunch/readback and duplicate-save behavior passed.",
+        "production_admission": "NOT_ADMITTED while strict thresholds fail; single fixture does not establish 15-class quality."
+      }
+    },
+    "B_mask": {
+      "status": "BLOCKED",
+      "gates": {
+        "B01_vision_error_diagnosis": "PARTIAL",
+        "B02_official_minimum_capability": "NOT_STARTED",
+        "B03_provider_abstraction": "NOT_STARTED",
+        "B04_seedbox_real_mask": "BLOCKED",
+        "B05_foreground_instance": "BLOCKED",
+        "B06_lightweight_model": "PARTIAL",
+        "B07_provider_selection": "NOT_STARTED",
+        "B08_mask_geometry_and_fish_path": "NOT_STARTED",
+        "B09_quality_and_performance": "NOT_STARTED"
+      },
+      "evidence": [
+        "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48992125802"
+      ],
+      "details": {
+        "vision_diagnostic": "SeedBox asset download completed but remained notReady; Vision foreground request returned no observation and zero masks in Simulator.",
+        "alternative_model": "SlimSAM Android asset is 13,783,576 bytes (13.1 MiB Q8); Apache-2.0 shown on model card, but API license is null and no separate license file was found; not ported.",
+        "remaining": "No production MaskProvider, real mask, 45-image Ground Truth set, or physical iPhone performance data."
+      }
+    },
+    "C_ipa": {
+      "status": "PARTIAL",
+      "candidate_level": "LEVEL_1_DIAGNOSTIC_CANDIDATE_ARCHIVE_UNSIGNED",
+      "signed_ipa_available": false,
+      "gates": {
+        "C01_device_build_arm64": "PASS",
+        "C02_archive": "PASS",
+        "C03_candidate_ipa": "BLOCKED",
+        "C04_signing_identity": "BLOCKED",
+        "C05_ipa_validation": "NOT_STARTED",
+        "C06_installation": "NOT_STARTED",
+        "C07_testflight": "NOT_STARTED",
+        "C08_iphone_qa": "DEVICE_QA_PENDING_USER"
+      },
+      "evidence": [
+        "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48993950951"
+      ],
+      "details": {
+        "device_build": "Xcode 27.1 iPhoneOS SDK, iOS 17 minimum, Generic Device ARM64 Release build and xcarchive passed.",
+        "archive_sha256": "c3cfb51297fde227761ec703c25d5d19561ec75dc88acbd10178b16093580e36",
+        "signing": "Hosted runner had zero valid signing identities and zero provisioning profiles; no IPA was created."
+      }
+    },
+    "D_ci": {
+      "status": "PASS",
+      "gates": {
+        "D01_timing_observation": "PASS",
+        "D02_exact_source_cache": "PASS",
+        "D03_test_without_build": "PASS",
+        "D04_three_warm_runs": "PASS"
+      },
+      "evidence": [
+        "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48999859087",
+        "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/49007612244"
+      ],
+      "details": {
+        "optimization_candidate_sha": "d07b23b158b0851d35b05454ece38c97bbe6f0f0",
+        "baseline_prime_script_to_exit_seconds": 1082,
+        "baseline_prime_full_job_wall_seconds": 1212,
+        "baseline_warm_1_script_to_exit_seconds": 580,
+        "baseline_warm_1_full_job_wall_seconds": 644,
+        "baseline_warm_1_tests": "2 unit + 5 UI passed; exact CocoaPods cache hit; DerivedData HIT_TEST_WITHOUT_BUILD.",
+        "optimization_prime_script_to_exit_seconds": 711,
+        "optimization_prime_full_job_wall_seconds": 787,
+        "optimization_prime_domain_test_mode": "MISS_BUILD_AND_TEST; 22 Domain tests passed and exact-source cache saved.",
+        "baseline_warm_2_script_to_exit_seconds": 704,
+        "baseline_warm_2_full_job_wall_seconds": 802,
+        "baseline_warm_2_tests": "2 unit + 5 UI passed; exact CocoaPods cache hit; DerivedData HIT_TEST_WITHOUT_BUILD; lock and Evidence validation passed.",
+        "baseline_candidate_sha": "94f8a15673f3eb773fb6fc1080357c2bb01e560b",
+        "baseline_warm_3_script_to_exit_seconds": 606,
+        "baseline_warm_3_full_job_wall_seconds": 674,
+        "baseline_median_seconds": 606,
+        "baseline_max_seconds": 704,
+        "baseline_budget_pass": false,
+        "optimization_action_run": "49007612244",
+        "optimization_warm_1_script_to_exit_seconds": 682,
+        "optimization_warm_1_full_job_wall_seconds": 790,
+        "optimization_warm_1_artifact_id": "16631902920",
+        "optimization_warm_1_exact_cache_hit": true,
+        "optimization_warm_1_tests": "22 Domain + 2 unit + 5 UI tests passed; Pod lock and Evidence validation passed.",
+        "optimization_warm_2_script_to_exit_seconds": 582,
+        "optimization_warm_2_full_job_wall_seconds": 673,
+        "optimization_warm_2_artifact_id": "16633062128",
+        "optimization_warm_2_exact_cache_hit": true,
+        "optimization_warm_2_tests": "22 Domain + 2 unit + 5 UI tests passed; Pod lock and Evidence validation passed.",
+        "optimization_warm_3_script_to_exit_seconds": 539,
+        "optimization_warm_3_full_job_wall_seconds": 614,
+        "optimization_warm_3_artifact_id": "16634535577",
+        "optimization_warm_3_exact_cache_hit": true,
+        "optimization_warm_3_tests": "22 Domain + 2 unit + 5 UI tests passed; Pod lock and Evidence validation passed.",
+        "optimization_median_seconds": 582,
+        "optimization_max_seconds": 682,
+        "optimization_budget_pass": true
+      },
+      "best_verified_source_sha": "d07b23b158b0851d35b05454ece38c97bbe6f0f0"
+    }
+  }
+}
