@@ -89,7 +89,9 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["recognition-top-1"].exists)
         addScreenshot("actual-model-result", from: app)
         if runVisionPOC {
-            let visionSummary = app.staticTexts["vision-seedbox-poc-summary"]
+            let visionSummary = app.staticTexts
+                .matching(NSPredicate(format: "label BEGINSWITH %@", "Vision SeedBox POC："))
+                .firstMatch
             XCTAssertTrue(visionSummary.waitForExistence(timeout: 300), "The Xcode 27 Vision POC did not record an outcome for the detector attempt.")
             if #available(iOS 27.0, *) {
                 XCTAssertTrue(visionSummary.label.contains("fast="))
