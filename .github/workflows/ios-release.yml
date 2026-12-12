@@ -52,10 +52,12 @@ jobs:
           key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
+      - name: Materialize locked CocoaPods dependency graph
+        run: python3 scripts/materialize_podfile_lock.py "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0"
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
       - name: Install iOS inference runtimes
-        run: pod install --project-directory=.
+        run: pod install --deployment --project-directory=.
       - name: Record device signing and build preflight
         shell: bash
         run: |
