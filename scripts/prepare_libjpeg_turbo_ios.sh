@@ -45,7 +45,6 @@ build_slice() {
   local install_directory="$runtime_directory/install-$slice_name"
 
   "$cmake_binary" -S "$source_directory" -B "$build_directory" \
-    -DCMAKE_SYSTEM_NAME=iOS \
     -DCMAKE_OSX_SYSROOT="$sdk_path" \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
