@@ -107,19 +107,20 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(saveButton.waitForExistence(timeout: 30), "The recognized Result form did not open automatically.")
         XCTAssertTrue(predictionLabel.exists)
         let predictedSpeciesName = predictionLabel.label.replacingOccurrences(of: "模型预测：", with: "")
-        let alternateSpecies = [
+        let correctionCandidates = [
             "鳙鱼", "青鱼", "鳊鱼 / 武昌鱼", "鲶鱼", "鲤鱼", "鲫鱼", "草鱼", "加州鲈",
             "鳜鱼", "白条", "白鲢", "黑鱼", "罗非鱼", "翘嘴鲌", "黄骨鱼"
-        ].first { $0 != predictedSpeciesName }
-        XCTAssertNotNil(alternateSpecies)
+        ].filter { $0 != predictedSpeciesName }
 
         let speciesPicker = app.descendants(matching: .any)
             .matching(identifier: "catch-species-picker")
             .firstMatch
         XCTAssertTrue(speciesPicker.waitForExistence(timeout: 10))
         speciesPicker.tap()
-        let alternateOption = app.buttons[alternateSpecies!]
-        XCTAssertTrue(alternateOption.waitForExistence(timeout: 10), "The species correction option was not available.")
+        let alternateOption = app.buttons.matching(
+            NSPredicate(format: "label IN %@", correctionCandidates)
+        ).firstMatch
+        XCTAssertTrue(alternateOption.waitForExistence(timeout: 10), "No alternate species option was exposed by the picker.")
         alternateOption.tap()
         XCTAssertTrue(app.staticTexts["recognition-correction-status"].waitForExistence(timeout: 5))
         addScreenshot("editable-recognition-result-form", from: app)

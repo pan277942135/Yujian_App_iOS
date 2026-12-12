@@ -97,8 +97,8 @@ if [[ -f "$test_bundle/Info.plist" ]]; then
   test_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$test_bundle/Info.plist" 2>/dev/null || true)"
 fi
 test_binary="$test_bundle/$test_executable"
-cached_test_run="$(find "$derived_data_directory/Build/Products" -type f \
-  -name 'YujianApp_*.xctestrun' -print -quit 2>/dev/null || true)"
+cached_test_run="$(find "$derived_data_directory" -type f \
+  -name '*.xctestrun' -print -quit 2>/dev/null || true)"
 cached_app_path=""
 for candidate_app in "$derived_data_directory/Build/Products/Debug-iphonesimulator"/*.app; do
   [[ -d "$candidate_app" ]] || continue
@@ -171,8 +171,8 @@ elif [[ -n "$cache_key_prefix" ]]; then
   YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
     "${shared_test_arguments[@]}" \
     build-for-testing | tee "$artifact_directory/ios-build.log"
-  cached_test_run="$(find "$derived_data_directory/Build/Products" -type f \
-    -name 'YujianApp_*.xctestrun' -print -quit 2>/dev/null || true)"
+  cached_test_run="$(find "$derived_data_directory" -type f \
+    -name '*.xctestrun' -print -quit 2>/dev/null || true)"
   test_executable=""
   if [[ -f "$test_bundle/Info.plist" ]]; then
     test_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$test_bundle/Info.plist" 2>/dev/null || true)"
@@ -188,6 +188,10 @@ elif [[ -n "$cache_key_prefix" ]]; then
     fi
   done
   if [[ -z "$cached_test_run" || ! -d "$cached_app_path" || ! -f "$test_binary" ]]; then
+    printf 'Reusable Simulator product check: xctestrun=%s app=%s test_bundle=%s test_binary=%s\n' \
+      "${cached_test_run:-missing}" "${cached_app_path:-missing}" \
+      "$test_bundle" "$test_binary" >&2
+    find "$derived_data_directory" -type f -name '*.xctestrun' -print >&2 2>/dev/null || true
     printf 'build-for-testing did not produce a complete reusable Simulator app, test bundle, and xctestrun file.\n' >&2
     exit 6
   fi
