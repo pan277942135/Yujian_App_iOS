@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import math
 from pathlib import Path
+from importlib.metadata import version
 
 import numpy as np
 import onnxruntime as ort
@@ -21,10 +23,29 @@ CLASSIFIER_PATH = REPOSITORY / "Models/Classifier/fish_classifier_v0_2.tflite"
 CLASS_MAP_PATH = REPOSITORY / "Models/Manifests/class_map.json"
 DETECTOR_SHA256 = "98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1"
 CLASSIFIER_SHA256 = "29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18"
+ANDROID_SOURCE = {
+    "repository": "pan277942135/Yujian_App_Aistudio",
+    "branch": "main",
+    "commit": "a0bf3eb481e988f2977f41f484a22c77470d0c0c",
+}
 
 
 def sha256(contents: bytes) -> str:
     return hashlib.sha256(contents).hexdigest()
+
+
+def write_tensor_artifact(
+    directory: Path,
+    report_directory: Path,
+    name: str,
+    tensor: np.ndarray,
+) -> str:
+    destination = directory / f"{name}.f32le.gz"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    little_endian = np.asarray(tensor, dtype=np.dtype("<f4"), order="C")
+    with destination.open("wb") as output:
+        output.write(gzip.compress(little_endian.tobytes(order="C"), mtime=0))
+    return destination.resolve().relative_to(report_directory.resolve()).as_posix()
 
 
 def assess_fish(detections: list[dict]) -> tuple[str, dict | None, list[dict]]:
@@ -108,7 +129,7 @@ def crop_classifier_input(image: Image.Image, crop_box: list[float]) -> np.ndarr
     return values.transpose(2, 0, 1)[None, ...].astype(np.float32, copy=False)
 
 
-def run(photo_path: Path) -> dict:
+def run(photo_path: Path, tensor_artifacts_directory: Path | None = None, report_directory: Path | None = None) -> dict:
     photo_bytes = photo_path.read_bytes()
     detector_bytes = DETECTOR_PATH.read_bytes()
     classifier_bytes = CLASSIFIER_PATH.read_bytes()
@@ -132,6 +153,7 @@ def run(photo_path: Path) -> dict:
     status, primary, strong = assess_fish(detections)
 
     classifier_result: dict
+    classifier_input: np.ndarray | None = None
     if status != "ready" or primary is None:
         classifier_result = {"status": "NOT_RUN_QUALITY_GATE_REJECTED"}
     else:
@@ -154,7 +176,7 @@ def run(photo_path: Path) -> dict:
         ranked = sorted(range(15), key=lambda index: (-float(probabilities[index]), index))
         classifier_result = {
             "status": "EXECUTED_REFERENCE_ONLY",
-            "runtime": "ai-edge-litert",
+            "runtime": f"ai-edge-litert {version('ai-edge-litert')}",
             "input_shape": list(classifier_input.shape),
             "input_tensor_sha256": sha256(classifier_input.tobytes(order="C")),
             "output_shape": [1, 15],
@@ -174,6 +196,7 @@ def run(photo_path: Path) -> dict:
 
     return {
         "evidence_type": "MODEL_REFERENCE_ONLY_NOT_ANDROID_IOS_RUNTIME_PARITY",
+        "upstream_contract_source": ANDROID_SOURCE,
         "photo": {
             "filename": photo_path.name,
             "sha256": sha256(photo_bytes),
@@ -189,6 +212,7 @@ def run(photo_path: Path) -> dict:
                 "input_tensor_sha256": sha256(detector_input.tobytes(order="C")),
                 "output_shape": list(detector_output.shape),
                 "output_tensor_sha256": sha256(detector_output.tobytes(order="C")),
+                "raw_output_values": [float(value) for value in detector_output.reshape(-1)],
                 "orientation": "ORIGINAL",
                 "detections_after_nms": detections,
             },
@@ -198,6 +222,30 @@ def run(photo_path: Path) -> dict:
                 **classifier_result,
             },
         },
+        "tensor_artifacts": (
+            {
+                "detector_input": write_tensor_artifact(
+                    tensor_artifacts_directory,
+                    report_directory or REPOSITORY,
+                    "detector-input",
+                    detector_input,
+                ),
+                **(
+                    {
+                        "classifier_input": write_tensor_artifact(
+                            tensor_artifacts_directory,
+                            report_directory or REPOSITORY,
+                            "classifier-input",
+                            classifier_input,
+                        )
+                    }
+                    if classifier_input is not None
+                    else {}
+                ),
+            }
+            if tensor_artifacts_directory is not None
+            else {}
+        ),
         "single_fish_quality_gate": {
             "status": status,
             "classifier_eligible": status == "ready",
@@ -217,12 +265,18 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--photo", type=Path, default=REPOSITORY / "Tests/UITests/Resources/yellow_catfish_cc_by_3_0.jpg")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--tensor-artifacts-dir", type=Path)
     args = parser.parse_args()
-    report = run(args.photo)
+    output_path = args.output.resolve() if args.output else None
+    report = run(
+        args.photo,
+        tensor_artifacts_directory=args.tensor_artifacts_dir,
+        report_directory=output_path.parent if output_path else REPOSITORY,
+    )
     encoded = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(encoded, encoding="utf-8")
+    if output_path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(encoded, encoding="utf-8")
     else:
         print(encoded, end="")
     return 0

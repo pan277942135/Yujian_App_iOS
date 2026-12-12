@@ -79,6 +79,20 @@ cp "$evidence_file" "$artifact_directory/evidence/recognition-evidence.zip"
 python3 scripts/validate_recognition_evidence.py "$artifact_directory/evidence/recognition-evidence.zip" \
   | tee "$artifact_directory/evidence/evidence-validation.json"
 
+validation_tensor_directory="$app_container/Documents/RecognitionEvidence/ValidationTensors"
+attempt_id="$(RECOGNITION_EVIDENCE_ZIP="$artifact_directory/evidence/recognition-evidence.zip" python3 -c 'import json,os,zipfile; z=zipfile.ZipFile(os.environ["RECOGNITION_EVIDENCE_ZIP"]); print(json.loads(z.read("manifest.json"))["attempt_id"])')"
+selected_orientation="$(RECOGNITION_EVIDENCE_ZIP="$artifact_directory/evidence/recognition-evidence.zip" python3 -c 'import json,os,zipfile; z=zipfile.ZipFile(os.environ["RECOGNITION_EVIDENCE_ZIP"]); print(json.loads(z.read("detector_summary.json"))["selected_orientation"])')"
+tensor_attempt_directory="$validation_tensor_directory/$attempt_id"
+mkdir -p "$artifact_directory/model-reference-tensors"
+cp "$tensor_attempt_directory/detector-input-$selected_orientation.f32le" "$artifact_directory/model-reference-tensors/detector-input.f32le"
+cp "$tensor_attempt_directory/classifier-input.f32le" "$artifact_directory/model-reference-tensors/classifier-input.f32le"
+python3 scripts/compare_model_reference.py \
+  --reference "$repo_root/docs/reports/R1_1/04_python_model_reference_yellow_catfish.json" \
+  --ios-evidence "$artifact_directory/evidence/recognition-evidence.zip" \
+  --ios-tensors "$artifact_directory/model-reference-tensors" \
+  --output "$artifact_directory/model-reference-parity.json" \
+  | tee "$artifact_directory/model-reference-parity-console.json"
+
 vision_poc_directory="$app_container/Documents/RecognitionEvidence/VisionSeedBoxPOC"
 if [[ -d "$vision_poc_directory" ]]; then
   mkdir -p "$artifact_directory/vision-seedbox-poc"

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Darwin
 import Darwin.Mach
@@ -125,6 +126,64 @@ enum RecognitionDiagnostics {
 
         // Diagnostics must not interrupt recognition or catch persistence.
         try? await recorder.append(record)
+    }
+
+    static func persistTestInputTensor(
+        context: RecognitionTimingContext,
+        tensorName: String,
+        modelID: String,
+        shape: [Int],
+        tensorData: Data
+    ) {
+#if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("--recognition-test-export-evidence"),
+              tensorName.utf8.allSatisfy({
+                  (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45
+              })
+        else { return }
+
+        let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let attemptDirectory = documentsDirectory
+            .appendingPathComponent("RecognitionEvidence", isDirectory: true)
+            .appendingPathComponent("ValidationTensors", isDirectory: true)
+            .appendingPathComponent(context.attemptID.uuidString.lowercased(), isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: attemptDirectory, withIntermediateDirectories: true)
+            let filename = "\(tensorName).f32le"
+            try tensorData.write(to: attemptDirectory.appendingPathComponent(filename), options: .atomic)
+            let digest = SHA256.hash(data: tensorData).map { String(format: "%02x", $0) }.joined()
+            let tensorMetadata: [String: Any] = [
+                "tensor_name": tensorName,
+                "filename": filename,
+                "model_id": modelID,
+                "shape": shape,
+                "dtype": "float32",
+                "byte_order": "little",
+                "sha256": digest,
+                "byte_count": tensorData.count,
+                "user_photo_included": false
+            ]
+            let manifestURL = attemptDirectory.appendingPathComponent("tensor-manifest.json")
+            let previousManifest = try? Data(contentsOf: manifestURL)
+            let previousValue = previousManifest.flatMap {
+                try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
+            }
+            var tensors = previousValue?["tensors"] as? [[String: Any]] ?? []
+            tensors.removeAll { $0["tensor_name"] as? String == tensorName }
+            tensors.append(tensorMetadata)
+            let report: [String: Any] = [
+                "schema_version": 1,
+                "attempt_id": context.attemptID.uuidString.lowercased(),
+                "photo_sha256": context.photoSHA256,
+                "source_sha": context.sourceSHA as Any? ?? NSNull(),
+                "tensors": tensors
+            ]
+            let manifest = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            try manifest.write(to: manifestURL, options: .atomic)
+        } catch {
+            // Test-only diagnostics cannot interrupt the production inference path.
+        }
+#endif
     }
 
     static func timingJSONLines(for context: RecognitionTimingContext) async throws -> Data {

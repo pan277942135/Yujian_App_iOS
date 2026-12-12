@@ -1,0 +1,464 @@
+{
+  "cache": {
+    "cache_hit": false,
+    "cache_key": "onnxruntime-ios-8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95",
+    "cold_build": true,
+    "fingerprint": "8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95",
+    "mode": "built",
+    "valid": true
+  },
+  "cache_key_identity": {
+    "build_script_sha256": "e0b3c3aac12930276f0513620f6c339914e99fa36912ceb35977429c13abcfed",
+    "build_settings_sha256": "6737c2c62d67305234e661b515fb2d2edad49335dddbe799b00a3a1574df0e63",
+    "iphoneos_sdk": "18.5",
+    "onnxruntime_source_commit": "2e2543fbe9fae542f921d47a72d21d5a4ef0b710",
+    "onnxruntime_version": "1.29.0",
+    "platform_architectures": {
+      "iphoneos": [
+        "arm64"
+      ],
+      "iphonesimulator": [
+        "arm64",
+        "x86_64"
+      ]
+    },
+    "pod_lock_sha256": "absent",
+    "podfile_sha256": "515ad9441dd0ca4461f94d306f6418fbbfe3a403258fece485e1611d12d17dd4",
+    "simulator_sdk": "18.5",
+    "xcode_version_and_build": "Xcode 16.4\nBuild version 16F6"
+  },
+  "runtime": "ONNX Runtime 1.29.0",
+  "schema_version": 1,
+  "source_commit": "2e2543fbe9fae542f921d47a72d21d5a4ef0b710",
+  "source_sha": "d9b8670dea312cae2d43765785b4c5b35dd75062",
+  "status": "COLD_BUILD_VERIFIED_AND_SAVED",
+  "verified_file_manifest": {
+    "cache_key": "onnxruntime-ios-8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95",
+    "files": [
+      {
+        "path": "onnxruntime-c/Headers/cpu_provider_factory.h",
+        "sha256": "0de52d129c718c07ee71a16b4953d8d483df019746a11caad77a0650a2f4ed47",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_c_api.h",
+        "sha256": "acc0cf4b3f28d39339c76770d76164bb7a0637dc89f5fde764b4017b632f6743",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_cxx_api.h",
+        "sha256": "9c63ed5bf0427ddf1c10a99aca0beeec77318ce77d2ea6f7ae76d7d933660f67",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_cxx_inline.h",
+        "sha256": "c508dbb7d8203003a2584b8712118cb88e5b4ef1e1c7876a9974156fb7489301",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_env_config_keys.h",
+        "sha256": "2d531fef7dd4ffd22f35d219e1a795dbaa1c94a4a7fd29397c0982232e4ca332",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_ep_c_api.h",
+        "sha256": "e6c986c9e98583f8113b2c6bc3864814883b806d501cf24da4d239c45753e235",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_ep_device_ep_metadata_keys.h",
+        "sha256": "422f5ec1866e0ee522dcb3b2a7d2388f068bc0d8775a9941979b79ca7e5876a0",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_error_code.h",
+        "sha256": "5ce3b054e798eced8d14f5b86e98692fd33470463f96194ce0700a2d53dd8721",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_experimental_c_api.h",
+        "sha256": "8eba5f79972508e19ed9c2c0f5b78491ac4a34bf00c023f6b2adf5505bab3bfa",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_experimental_cxx_api.h",
+        "sha256": "f7a36d1547d85def0761c94fccb0f7d1afce7ad719c81df4c89a954f890ef3d4",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_float16.h",
+        "sha256": "88b242845d25981633a0bbd1c148e273cf8bfb016ea3f57c4af41a06530f72b0",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_lite_custom_op.h",
+        "sha256": "5ac84897a95ee5fa5b5bbbeb84dd51f0768e83b293716b147f114e63b28fdf85",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_run_options_config_keys.h",
+        "sha256": "973037c14b0f1af0854ae25cd676776f79dbcfd2a6791f6ee17a5374c2a62550",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/Headers/onnxruntime_session_options_config_keys.h",
+        "sha256": "febf1052ee15e56ce136c41d028938d04b3e217bd4820dcafcb9bcd0f4f2c5ea",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/LICENSE",
+        "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime-c.podspec",
+        "sha256": "de0095242778594b5382da235623788dbfcbe2bfc38fc4f919f26ef0ac8ca980",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/Info.plist",
+        "sha256": "7ec42df434ba0bab69db6d4449e885c51910fc2e383a9356c57e2f6395f1c9c6",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/cpu_provider_factory.h",
+        "sha256": "0de52d129c718c07ee71a16b4953d8d483df019746a11caad77a0650a2f4ed47",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_c_api.h",
+        "sha256": "acc0cf4b3f28d39339c76770d76164bb7a0637dc89f5fde764b4017b632f6743",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_cxx_api.h",
+        "sha256": "9c63ed5bf0427ddf1c10a99aca0beeec77318ce77d2ea6f7ae76d7d933660f67",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_cxx_inline.h",
+        "sha256": "c508dbb7d8203003a2584b8712118cb88e5b4ef1e1c7876a9974156fb7489301",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_env_config_keys.h",
+        "sha256": "2d531fef7dd4ffd22f35d219e1a795dbaa1c94a4a7fd29397c0982232e4ca332",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_ep_c_api.h",
+        "sha256": "e6c986c9e98583f8113b2c6bc3864814883b806d501cf24da4d239c45753e235",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_ep_device_ep_metadata_keys.h",
+        "sha256": "422f5ec1866e0ee522dcb3b2a7d2388f068bc0d8775a9941979b79ca7e5876a0",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_error_code.h",
+        "sha256": "5ce3b054e798eced8d14f5b86e98692fd33470463f96194ce0700a2d53dd8721",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_experimental_c_api.h",
+        "sha256": "8eba5f79972508e19ed9c2c0f5b78491ac4a34bf00c023f6b2adf5505bab3bfa",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_experimental_cxx_api.h",
+        "sha256": "f7a36d1547d85def0761c94fccb0f7d1afce7ad719c81df4c89a954f890ef3d4",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_float16.h",
+        "sha256": "88b242845d25981633a0bbd1c148e273cf8bfb016ea3f57c4af41a06530f72b0",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_lite_custom_op.h",
+        "sha256": "5ac84897a95ee5fa5b5bbbeb84dd51f0768e83b293716b147f114e63b28fdf85",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_run_options_config_keys.h",
+        "sha256": "973037c14b0f1af0854ae25cd676776f79dbcfd2a6791f6ee17a5374c2a62550",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/onnxruntime_session_options_config_keys.h",
+        "sha256": "febf1052ee15e56ce136c41d028938d04b3e217bd4820dcafcb9bcd0f4f2c5ea",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Info.plist",
+        "sha256": "8664ddb4ef9dce015d0a365119cd863450f2f55acf2e6205b3960971b6ddb5d8",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/onnxruntime",
+        "sha256": "1de384afab7a6a8a72d74f2b14c8979abdc2bde9d09d36227f11f9309f853c1c",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/cpu_provider_factory.h",
+        "sha256": "0de52d129c718c07ee71a16b4953d8d483df019746a11caad77a0650a2f4ed47",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_c_api.h",
+        "sha256": "acc0cf4b3f28d39339c76770d76164bb7a0637dc89f5fde764b4017b632f6743",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_cxx_api.h",
+        "sha256": "9c63ed5bf0427ddf1c10a99aca0beeec77318ce77d2ea6f7ae76d7d933660f67",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_cxx_inline.h",
+        "sha256": "c508dbb7d8203003a2584b8712118cb88e5b4ef1e1c7876a9974156fb7489301",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_env_config_keys.h",
+        "sha256": "2d531fef7dd4ffd22f35d219e1a795dbaa1c94a4a7fd29397c0982232e4ca332",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_ep_c_api.h",
+        "sha256": "e6c986c9e98583f8113b2c6bc3864814883b806d501cf24da4d239c45753e235",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_ep_device_ep_metadata_keys.h",
+        "sha256": "422f5ec1866e0ee522dcb3b2a7d2388f068bc0d8775a9941979b79ca7e5876a0",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_error_code.h",
+        "sha256": "5ce3b054e798eced8d14f5b86e98692fd33470463f96194ce0700a2d53dd8721",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_experimental_c_api.h",
+        "sha256": "8eba5f79972508e19ed9c2c0f5b78491ac4a34bf00c023f6b2adf5505bab3bfa",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_experimental_cxx_api.h",
+        "sha256": "f7a36d1547d85def0761c94fccb0f7d1afce7ad719c81df4c89a954f890ef3d4",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_float16.h",
+        "sha256": "88b242845d25981633a0bbd1c148e273cf8bfb016ea3f57c4af41a06530f72b0",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_lite_custom_op.h",
+        "sha256": "5ac84897a95ee5fa5b5bbbeb84dd51f0768e83b293716b147f114e63b28fdf85",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_run_options_config_keys.h",
+        "sha256": "973037c14b0f1af0854ae25cd676776f79dbcfd2a6791f6ee17a5374c2a62550",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Headers/onnxruntime_session_options_config_keys.h",
+        "sha256": "febf1052ee15e56ce136c41d028938d04b3e217bd4820dcafcb9bcd0f4f2c5ea",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/Info.plist",
+        "sha256": "8664ddb4ef9dce015d0a365119cd863450f2f55acf2e6205b3960971b6ddb5d8",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-c/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework/onnxruntime",
+        "sha256": "088085b062b97a0140e33ba2e925e2a11ccf73988bf899e794e912873eecdad7",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/LICENSE",
+        "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/assert_arc_enabled.mm",
+        "sha256": "aab93d9425d536d977c81645dcf8ec75716e99c7821ee7957b4b1ddcd80ab162",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/cxx_api.h",
+        "sha256": "75e3e9310cb87b84a6fb23c5c8434615d1c579b5532d9cdb9a2369e1acfc6dcd",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/cxx_utils.h",
+        "sha256": "744a798406533692ccbd50b62b239879a1c6d45ac400b8dcc88f4263c91c827a",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/cxx_utils.mm",
+        "sha256": "135427cf4731534883b43488657508e2b2579bcada8b50d2ac1f9d452f9c255a",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/error_utils.h",
+        "sha256": "707fcf877787e194676d126e360d79a8e852fe5afe6c8923ece6daa22a7b6fa1",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/error_utils.mm",
+        "sha256": "c2ae7e19e671c740e16e51cbd95da6a102b31451e5f09ac00269749b60c42057",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/include/onnxruntime.h",
+        "sha256": "d6ab3c3a663be02ffd410c7518f41a8b7f32c7c08c0ddef2fb76cb7a8752644e",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/include/ort_coreml_execution_provider.h",
+        "sha256": "fc1fc2c2fae71fba26b614e45360e4a2c010b6ae640b0c59fef04ee2d8527c71",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/include/ort_custom_op_registration.h",
+        "sha256": "d97dd2b71938cf4b061d2d449e4a2ba3b1560117c679471adb2b30b09d0e9f40",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/include/ort_enums.h",
+        "sha256": "8c4e682f88542aa8aeabe37728ca968f5c1e3594df48337d6f8da21da0e62c43",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/include/ort_env.h",
+        "sha256": "efc7114700f6fbcba1dc50f1a28d2412ab11b113239184659cee277ccb2c145b",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/include/ort_session.h",
+        "sha256": "3c02b4e667c5a3d6915050045bb457427da267f768be0e22f64624bd97310df3",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/include/ort_value.h",
+        "sha256": "a0a184d646c923ceaa03316bcc05804906742e4cb3e13b10cba62d073c8c3479",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/include/ort_xnnpack_execution_provider.h",
+        "sha256": "9077d53609bf0a8d730294838f8564bb81b1fff156d44c5e97ad057949bc2b78",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_coreml_execution_provider.mm",
+        "sha256": "8e144810c98171909d45a40f957fe52457d3a74869315da6b8c8d6e80124a97a",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_enums.mm",
+        "sha256": "1e571c5518fa429dfd4879ad6b7908defa0bb1920bb56889d85fa4d1b0ff20f7",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_enums_internal.h",
+        "sha256": "a902dc8256f4baf92aa2bef85f7fad5699ca97348fb681610296f07114dba5e8",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_env.mm",
+        "sha256": "ecb64e72f4893d28c098a9673827ba298fe8fb0d3ea7c0e96adf17c1ef495830",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_env_internal.h",
+        "sha256": "c5ef9dad85280fcbb80b61416c2aed12cda223e48936b9566a9f55732619a64a",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_session.mm",
+        "sha256": "addb7875db82efbb38a58c33bd13e272a591a1fe09b1ffed223acb82ff293656",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_session_internal.h",
+        "sha256": "3d7857679ca64872f629870212468f55e6ed7347dd867924fcaff9ace31f4ceb",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_value.mm",
+        "sha256": "9e00f7c574a5da57ccd83387c6948d8911e2a1fce7faa4de5f711fbd5ad8a6a5",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_value_internal.h",
+        "sha256": "1440dc2e2f5645da8302fa28643691cba92410e18b8787caf561edd8c735b074",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/ort_xnnpack_execution_provider.mm",
+        "sha256": "f2b53c623ca4e2007a91bf835bee155cee0cbee4c1358b1b51898c7c4d6407ee",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/test/assert_arc_enabled.mm",
+        "sha256": "aab93d9425d536d977c81645dcf8ec75716e99c7821ee7957b4b1ddcd80ab162",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/test/assertion_utils.h",
+        "sha256": "50815ed33937b9315e19bc77e8993586a1ee7f2399325803a6bcc9aa81bf65c6",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/test/ort_env_test.mm",
+        "sha256": "6ce1ca8e0cf1c4a02f201a430ef76e356e8cc1f3837e5fa189722b37b00d1311",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/test/ort_session_test.mm",
+        "sha256": "dc1a480ccf3d56d2818f59940238bf95cfe7f6ecd419ee0a2ef9de055e6ce419",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/test/ort_value_test.mm",
+        "sha256": "31979bf25c951c281a5721cbe3e4ddd26e98c4d28a2c0d9a9f48a5d9ec5c8796",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/test/test_utils.h",
+        "sha256": "26d5c97b5e2b6c9da84928181bd2b0b17786a90bd497fab6339842ff9f8a07b6",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/test/test_utils.mm",
+        "sha256": "ecec6379e8dcf991c4e2b9676a5c2ce70ec95a53bae2eed391aa845a819cdf77",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/test/testdata/identity_string.ort",
+        "sha256": "177fadebb13b17aa868c91b6a6d51bcb1ee1c357ad2106dc8b163a42dc2860aa",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/objectivec/test/testdata/single_add.basic.ort",
+        "sha256": "c8808fde5bd08604d1911c27ed1077c8e5a6cb2d9aef0055bc884072cce3b62e",
+        "type": "file"
+      },
+      {
+        "path": "onnxruntime-objc/onnxruntime-objc.podspec",
+        "sha256": "6738ffe129ba30a4b70e82aebb5e20f002145083c80a41eec3eb946155403bae",
+        "type": "file"
+      }
+    ],
+    "onnxruntime_source_commit": "2e2543fbe9fae542f921d47a72d21d5a4ef0b710",
+    "onnxruntime_version": "1.29.0",
+    "schema_version": 1
+  },
+  "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48905851254"
+}

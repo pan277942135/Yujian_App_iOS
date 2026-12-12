@@ -65,7 +65,7 @@ enum RecognitionEvidenceExporter {
             "raw_error_text_included": false
         ])
         let build = try json(buildIdentity(context: context))
-        let environment = try json(environmentIdentity())
+        let environment = try json(await environmentIdentity())
         let model = try json(modelIdentity(context: context, result: result))
 
         let payloads: [(String, Data)] = [
@@ -263,6 +263,7 @@ enum RecognitionEvidenceExporter {
         ]
     }
 
+    @MainActor
     private static func environmentIdentity() -> [String: Any] {
         [
             "platform": "iOS",

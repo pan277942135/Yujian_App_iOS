@@ -390,12 +390,20 @@ private actor ONNXFishDetector: FishDetectorProtocol {
         let preprocessStartedAt = RecognitionTimepoint.now
         let image = original.rotated(attempt)
         let prepared = image.detectorTensor()
+        let preprocessEndedAt = RecognitionTimepoint.now
         await RecognitionDiagnostics.record(
             context: timingContext,
             modelVersion: Self.modelVersion,
             stage: .detectorPreprocess,
             startedAt: preprocessStartedAt,
-            endedAt: RecognitionTimepoint.now
+            endedAt: preprocessEndedAt
+        )
+        RecognitionDiagnostics.persistTestInputTensor(
+            context: timingContext,
+            tensorName: "detector-input-\(attempt.rawValue)",
+            modelID: Self.modelVersion,
+            shape: [1, 3, 416, 416],
+            tensorData: prepared.data
         )
 
         let inferenceStartedAt = RecognitionTimepoint.now
@@ -622,12 +630,13 @@ private actor TFLiteFishClassifier: FishClassifierProtocol {
         let tensorData: Data
         do {
             tensorData = try image.classifierTensor(cropBox: crop)
+            let preprocessEndedAt = RecognitionTimepoint.now
             await RecognitionDiagnostics.record(
                 context: timingContext,
                 modelVersion: Self.modelVersion,
                 stage: .classifierPreprocess,
                 startedAt: preprocessStartedAt,
-                endedAt: RecognitionTimepoint.now
+                endedAt: preprocessEndedAt
             )
         } catch {
             await RecognitionDiagnostics.record(
@@ -647,6 +656,13 @@ private actor TFLiteFishClassifier: FishClassifierProtocol {
             stage: .classifierCropReady,
             startedAt: preprocessStartedAt,
             endedAt: RecognitionTimepoint.now
+        )
+        RecognitionDiagnostics.persistTestInputTensor(
+            context: timingContext,
+            tensorName: "classifier-input",
+            modelID: Self.modelVersion,
+            shape: [1, 3, 224, 224],
+            tensorData: tensorData
         )
 
         let inferenceStartedAt = RecognitionTimepoint.now
