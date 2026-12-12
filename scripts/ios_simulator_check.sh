@@ -150,7 +150,8 @@ finish_phase
 rm -rf "$artifact_directory/YujianApp.xcresult"
 test_bundle="$derived_data_directory/Build/Products/Debug-iphonesimulator/YujianAppUITests-Runner.app/PlugIns/YujianAppUITests.xctest"
 ui_test_binary="$(resolve_test_binary "$test_bundle")"
-unit_test_bundle="$derived_data_directory/Build/Products/Debug-iphonesimulator/YujianAppTests.xctest"
+unit_test_bundle="$(find "$derived_data_directory/Build/Products/Debug-iphonesimulator" \
+  -type d -name 'YujianAppTests.xctest' -print -quit 2>/dev/null || true)"
 unit_test_binary="$(resolve_test_binary "$unit_test_bundle")"
 cached_test_run="$(find "$derived_data_directory" -type f \
   -name '*.xctestrun' -print -quit 2>/dev/null || true)"
