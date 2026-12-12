@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from typing import Optional
 
 
 MANIFEST_NAME = ".yujian-runtime-cache-manifest.json"
@@ -69,7 +70,7 @@ def write_manifest(root: Path, key: str) -> None:
     destination.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def verify_manifest(root: Path, expected_key: str) -> tuple[bool, str]:
+def verify_manifest(root: Path, expected_key: str, legacy_key: Optional[str] = None) -> tuple[bool, str]:
     manifest_path = root / MANIFEST_NAME
     if not root.is_dir() or not manifest_path.is_file():
         return False, "manifest missing"
@@ -77,7 +78,10 @@ def verify_manifest(root: Path, expected_key: str) -> tuple[bool, str]:
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         return False, f"manifest unreadable: {type(error).__name__}"
-    if payload.get("schema_version") != 1 or payload.get("cache_key") != expected_key:
+    if payload.get("schema_version") != 1:
+        return False, "manifest identity mismatch"
+    manifest_key = payload.get("cache_key")
+    if manifest_key != expected_key and (legacy_key is None or manifest_key != legacy_key):
         return False, "manifest identity mismatch"
     if payload.get("onnxruntime_version") != "1.29.0" or payload.get("onnxruntime_source_commit") != "2e2543fbe9fae542f921d47a72d21d5a4ef0b710":
         return False, "runtime source identity mismatch"
@@ -90,7 +94,19 @@ def verify_manifest(root: Path, expected_key: str) -> tuple[bool, str]:
         write_manifest_checks(root)
     except ValueError as error:
         return False, str(error)
+    if manifest_key == legacy_key and manifest_key != expected_key:
+        return True, "legacy cache and all cached files verified; promotion required"
     return True, "manifest and all cached files verified"
+
+
+def promote_manifest(root: Path, expected_key: str, legacy_key: str) -> None:
+    valid, reason = verify_manifest(root, expected_key, legacy_key)
+    if not valid:
+        raise ValueError(f"legacy cache cannot be promoted: {reason}")
+    payload = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
+    if payload.get("cache_key") == expected_key:
+        raise ValueError("cache already uses the expected identity; promotion is unnecessary")
+    write_manifest(root, expected_key)
 
 
 def write_manifest_checks(root: Path) -> None:
@@ -105,8 +121,10 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--write", action="store_true")
     group.add_argument("--verify", action="store_true")
+    group.add_argument("--promote", action="store_true")
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--key", required=True)
+    parser.add_argument("--legacy-key")
     args = parser.parse_args()
 
     try:
@@ -114,8 +132,15 @@ def main() -> int:
             write_manifest(args.directory, args.key)
             print(json.dumps({"valid": True, "mode": "built", "cache_key": args.key}))
             return 0
-        valid, reason = verify_manifest(args.directory, args.key)
-        print(json.dumps({"valid": valid, "mode": "hit" if valid else "miss", "reason": reason, "cache_key": args.key}))
+        if args.promote:
+            if not args.legacy_key:
+                raise ValueError("--promote requires --legacy-key")
+            promote_manifest(args.directory, args.key, args.legacy_key)
+            print(json.dumps({"valid": True, "mode": "promoted", "cache_key": args.key}))
+            return 0
+        valid, reason = verify_manifest(args.directory, args.key, args.legacy_key)
+        mode = "rekeyable" if valid and "promotion required" in reason else ("hit" if valid else "miss")
+        print(json.dumps({"valid": valid, "mode": mode, "reason": reason, "cache_key": args.key}))
         return 0 if valid else 1
     except (OSError, ValueError) as error:
         print(json.dumps({"valid": False, "mode": "invalid", "reason": str(error), "cache_key": args.key}))

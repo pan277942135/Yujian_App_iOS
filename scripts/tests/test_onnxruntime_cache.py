@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from onnxruntime_cache import verify_manifest, write_manifest
+from onnxruntime_cache import promote_manifest, verify_manifest, write_manifest
 
 
 class RuntimeCacheManifestTests(unittest.TestCase):
@@ -45,6 +45,27 @@ class RuntimeCacheManifestTests(unittest.TestCase):
 
         self.assertFalse(valid)
         self.assertEqual(reason, "manifest identity mismatch")
+
+    def test_manifest_promotes_only_a_verified_legacy_cache(self):
+        write_manifest(self.root, "legacy-key")
+
+        self.assertEqual(
+            verify_manifest(self.root, "current-key", "legacy-key"),
+            (True, "legacy cache and all cached files verified; promotion required"),
+        )
+        promote_manifest(self.root, "current-key", "legacy-key")
+
+        self.assertEqual(verify_manifest(self.root, "current-key"), (True, "manifest and all cached files verified"))
+
+    def test_manifest_does_not_promote_modified_legacy_cache(self):
+        write_manifest(self.root, "legacy-key")
+        binary = self.root / "onnxruntime-objc" / "Frameworks" / "ORT.framework" / "ORT"
+        binary.write_bytes(b"modified legacy fixture")
+
+        with self.assertRaisesRegex(ValueError, "file inventory or checksum mismatch"):
+            promote_manifest(self.root, "current-key", "legacy-key")
+
+        self.assertEqual(verify_manifest(self.root, "legacy-key")[1], "file inventory or checksum mismatch")
 
     def test_manifest_rejects_symlink_outside_runtime_directory(self):
         outside = Path(self.temporary_directory.name) / "outside"

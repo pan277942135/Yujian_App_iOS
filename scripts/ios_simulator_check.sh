@@ -13,7 +13,7 @@ swift --version | tee "$artifact_directory/swift-version.txt"
 xcrun --sdk iphonesimulator --show-sdk-version | tee "$artifact_directory/ios-simulator-sdk-version.txt"
 
 xcodegen generate --spec "$repo_root/project.yml"
-pod install --project-directory="$repo_root" | tee "$artifact_directory/pod-install.log"
+pod install --deployment --project-directory="$repo_root" | tee "$artifact_directory/pod-install.log"
 (
   cd "$repo_root"
   sha256sum -c Models/SHA256SUMS
