@@ -15,9 +15,10 @@ targets:
       - path: YujianApp
         excludes:
           - Info.plist
-    resources:
       - path: Models/Detector/fish_detector_yolox_nano_v0_1.onnx
+        buildPhase: resources
       - path: Models/Classifier/fish_classifier_v0_2.tflite
+        buildPhase: resources
     dependencies:
       - package: YujianDomain
     settings:
@@ -37,8 +38,8 @@ targets:
     platform: iOS
     sources:
       - path: Tests/UITests
-    resources:
       - path: Tests/UITests/Resources/yellow_catfish_cc_by_3_0.jpg
+        buildPhase: resources
     dependencies:
       - target: YujianApp
     settings:
