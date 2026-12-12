@@ -64,6 +64,14 @@ final class LaunchFlowTests: XCTestCase {
             "--recognition-test-fixture",
             "--recognition-test-export-evidence"
         ]
+        #if compiler(>=6.2)
+        let runVisionPOC = true
+        if runVisionPOC {
+            app.launchArguments.append("--vision-seedbox-poc")
+        }
+        #else
+        let runVisionPOC = false
+        #endif
         app.launchEnvironment["YUJIAN_TEST_IMAGE_BASE64"] = photoData.base64EncodedString()
         app.launch()
 
@@ -79,6 +87,18 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["recognition-result-photo-sha"].label.contains(String(photoSHA256.prefix(12))))
         XCTAssertTrue(app.staticTexts["recognition-top-1"].exists)
         addScreenshot("actual-model-result", from: app)
+        if runVisionPOC {
+            let visionSummary = app.staticTexts["vision-seedbox-poc-summary"]
+            XCTAssertTrue(visionSummary.waitForExistence(timeout: 300), "The Xcode 27 Vision POC did not record an outcome for the detector attempt.")
+            if #available(iOS 27.0, *) {
+                XCTAssertTrue(visionSummary.label.contains("fast="))
+                XCTAssertTrue(visionSummary.label.contains("balanced="))
+                XCTAssertTrue(visionSummary.label.contains("accurate="))
+            } else {
+                XCTAssertTrue(visionSummary.label.contains("UNAVAILABLE_ON_CURRENT_SIMULATOR_OS"))
+            }
+            addScreenshot("vision-seedbox-poc-modes", from: app)
+        }
 
         let saveButton = app.buttons["save-catch"]
         XCTAssertTrue(saveButton.waitForExistence(timeout: 30), "The recognized Result form did not open automatically.")

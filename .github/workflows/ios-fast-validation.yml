@@ -40,7 +40,7 @@ jobs:
       - name: Validate Python scripts
         run: |
           bash -n scripts/*.sh
-          python3 -m py_compile scripts/validate_model_contracts.py scripts/validate_recognition_evidence.py scripts/onnxruntime_cache.py scripts/onnxruntime_cache_key.py scripts/materialize_podfile_lock.py scripts/tests/test_onnxruntime_cache_key.py
+          python3 -m py_compile scripts/validate_model_contracts.py scripts/validate_recognition_evidence.py scripts/validate_vision_seedbox_poc.py scripts/onnxruntime_cache.py scripts/onnxruntime_cache_key.py scripts/materialize_podfile_lock.py scripts/tests/test_onnxruntime_cache_key.py
           python3 -m unittest discover -s scripts/tests -v
 
   l1-simulator:

@@ -260,16 +260,23 @@ actor NativeFishRecognitionRuntime {
         context: RecognitionTimingContext,
         reason: RecognitionFailureReason
     ) async {
-        for stage in [
-            RecognitionStage.visionSegmentation,
-            .visionAssetStatus,
-            .visionQualityLevel,
-            .maskOutputReady,
-            .maskRestore,
-            .maskQualityGate,
-            .fishPathBuild,
-            .fishPathRender
-        ] {
+        let visionPOCRequested = ProcessInfo.processInfo.arguments.contains("--vision-seedbox-poc")
+        let notRunStages: [RecognitionStage]
+        if visionPOCRequested {
+            notRunStages = [.fishPathBuild, .fishPathRender]
+        } else {
+            notRunStages = [
+                .visionSegmentation,
+                .visionAssetStatus,
+                .visionQualityLevel,
+                .maskOutputReady,
+                .maskRestore,
+                .maskQualityGate,
+                .fishPathBuild,
+                .fishPathRender
+            ]
+        }
+        for stage in notRunStages {
             await RecognitionDiagnostics.recordSkipped(
                 context: context,
                 modelVersion: "NOT_IMPLEMENTED",

@@ -1,6 +1,8 @@
 #if compiler(>=6.2)
 import CoreGraphics
+import CoreImage
 import CoreVideo
+import Foundation
 import Vision
 
 @available(iOS 27.0, *)
@@ -32,10 +34,22 @@ struct VisionSeedBoxPOCResult {
 /// in the lower-left coordinate system used by Vision observations.
 @available(iOS 27.0, *)
 enum VisionSeedBoxPOC {
-    static func assetStatusDescription() async -> String {
-        let box = NormalizedRect(x: 0, y: 0, width: 1, height: 1)
-        let request = GenerateIterativeSegmentationRequest(seedBox: box)
+    static func assetStatusDescription(seedBox: NormalizedRect) async -> String {
+        let request = GenerateIterativeSegmentationRequest(seedBox: seedBox)
         return String(describing: await request.assetStatus)
+    }
+
+    static func apiRevisionDescription(seedBox: NormalizedRect) -> String {
+        String(describing: GenerateIterativeSegmentationRequest(seedBox: seedBox).revision)
+    }
+
+    static func visionSeedBox(fromTopLeft box: CGRect) -> NormalizedRect {
+        NormalizedRect(
+            x: box.minX,
+            y: 1 - box.maxY,
+            width: box.width,
+            height: box.height
+        )
     }
 
     static func segment(
@@ -53,12 +67,7 @@ enum VisionSeedBoxPOC {
             return nil
         }
 
-        let visionBox = NormalizedRect(
-            x: detectorBoxTopLeft.minX,
-            y: 1 - detectorBoxTopLeft.maxY,
-            width: detectorBoxTopLeft.width,
-            height: detectorBoxTopLeft.height
-        )
+        let visionBox = visionSeedBox(fromTopLeft: detectorBoxTopLeft)
         let request = GenerateIterativeSegmentationRequest(seedBox: visionBox)
         request.qualityLevel = quality.requestValue
         let revision = request.revision

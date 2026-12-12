@@ -32,8 +32,15 @@ YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
   CODE_SIGNING_ALLOWED=NO \
   build | tee "$artifact_directory/ios-build.log"
 
-device_id="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for group in d.values() for x in group if x["isAvailable"] and x["name"].startswith("iPhone")))')"
+device_id="$(xcrun simctl list devices available -j | python3 -c 'import json,os,re,sys; d=json.load(sys.stdin)["devices"]; required=os.environ.get("YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR"); devices=((runtime,x) for runtime,group in d.items() for x in group if x["isAvailable"] and x["name"].startswith("iPhone") and (not required or (re.search(r"iOS-(\d+)",runtime) and re.search(r"iOS-(\d+)",runtime).group(1)==required))); item=next(devices,None); print(item[1]["udid"] if item else ""); sys.exit(0 if item else 1)')"
+if [[ -z "$device_id" ]]; then
+  required_major="${YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR:-any}"
+  printf 'No available iPhone Simulator matches the required iOS major version: %s\n' "$required_major" >&2
+  exit 5
+fi
 printf '%s\n' "$device_id" > "$artifact_directory/simulator-device-id.txt"
+simulator_details="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; target=sys.argv[1]; print(next(runtime + " · " + device["name"] for runtime,group in d.items() for device in group if device["udid"]==target))' "$device_id")"
+printf '%s\n' "$simulator_details" > "$artifact_directory/simulator-device-runtime.txt"
 xcrun simctl boot "$device_id" 2>/dev/null || true
 open -a Simulator --args -CurrentDeviceUDID "$device_id"
 xcrun simctl bootstatus "$device_id" -b
@@ -71,6 +78,21 @@ mkdir -p "$artifact_directory/evidence"
 cp "$evidence_file" "$artifact_directory/evidence/recognition-evidence.zip"
 python3 scripts/validate_recognition_evidence.py "$artifact_directory/evidence/recognition-evidence.zip" \
   | tee "$artifact_directory/evidence/evidence-validation.json"
+
+vision_poc_directory="$app_container/Documents/RecognitionEvidence/VisionSeedBoxPOC"
+if [[ -d "$vision_poc_directory" ]]; then
+  mkdir -p "$artifact_directory/vision-seedbox-poc"
+  cp -R "$vision_poc_directory"/. "$artifact_directory/vision-seedbox-poc/"
+else
+  printf 'The app did not emit a Vision SeedBox POC result for this Simulator run.\n' \
+    > "$artifact_directory/vision-seedbox-poc-not-run.txt"
+fi
+if [[ "${YUJIAN_EXPECT_VISION_POC:-0}" == "1" ]]; then
+  python3 scripts/validate_vision_seedbox_poc.py \
+    --directory "$artifact_directory/vision-seedbox-poc" \
+    --simulator-runtime-file "$artifact_directory/simulator-device-runtime.txt" \
+    | tee "$artifact_directory/vision-seedbox-poc-validation.json"
+fi
 
 app_path="$derived_data_directory/Build/Products/Debug-iphonesimulator/YujianApp.app"
 if [[ ! -d "$app_path" ]]; then

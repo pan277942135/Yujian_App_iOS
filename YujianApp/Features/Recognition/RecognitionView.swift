@@ -27,6 +27,7 @@ struct RecognitionView: View {
     @State private var evidenceDocument = RecognitionEvidenceDocument(data: Data())
     @State private var evidenceFilename = "recognition-evidence.zip"
     @State private var evidenceExportMessage: String?
+    @State private var visionPOCSummary: String?
 
     var body: some View {
         NavigationStack {
@@ -265,6 +266,7 @@ struct RecognitionView: View {
             runtimeErrorMessage = nil
             lastEvidenceContext = nil
             lastFailureCode = nil
+            visionPOCSummary = nil
             let recognitionAttemptID = RecognitionAdmission.isEnabled ? UUID() : photo.id
             let context = RecognitionTimingContext(
                 sessionID: photo.id,
@@ -364,6 +366,12 @@ struct RecognitionView: View {
                     .font(.caption2.monospaced())
                     .foregroundStyle(AppPalette.mistBlueGray)
                     .accessibilityIdentifier("classifier-tensor-contract")
+            }
+            if let visionPOCSummary {
+                Text("Vision SeedBox POC：\(visionPOCSummary)")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(AppPalette.mistBlueGray)
+                    .accessibilityIdentifier("vision-seedbox-poc-summary")
             }
             if result.predictions.first != nil {
                 Button {
@@ -515,6 +523,11 @@ struct RecognitionView: View {
                 endedAt: RecognitionTimepoint.now
             )
             await RecognitionDiagnostics.recordMemory(context: result.timingContext, phase: "result_data_ready")
+            #if compiler(>=6.2)
+            if ProcessInfo.processInfo.arguments.contains("--vision-seedbox-poc") {
+                Task { await runVisionSeedBoxPOC(photo: photo, result: result) }
+            }
+            #endif
             let attemptEndedAt = RecognitionTimepoint.now
             await RecognitionDiagnostics.record(
                 context: result.timingContext,
@@ -555,6 +568,37 @@ struct RecognitionView: View {
             }
         }
     }
+
+    #if compiler(>=6.2)
+    @MainActor
+    private func runVisionSeedBoxPOC(photo: PhotoDraft, result: NativeRecognitionResult) async {
+        let summary: String
+        if #available(iOS 27.0, *) {
+            summary = await VisionSeedBoxPOCRunner.run(photo: photo, result: result)
+        } else {
+            for stage in [
+                RecognitionStage.visionAssetStatus,
+                .visionQualityLevel,
+                .visionSegmentation,
+                .maskOutputReady,
+                .maskRestore,
+                .maskQualityGate
+            ] {
+                await RecognitionDiagnostics.recordSkipped(
+                    context: result.timingContext,
+                    modelVersion: "APPLE_VISION_SEEDBOX_POC",
+                    stage: stage,
+                    reason: .runtimeUnavailable
+                )
+            }
+            summary = "UNAVAILABLE_ON_CURRENT_SIMULATOR_OS"
+        }
+        guard selectedPhoto?.id == photo.id,
+              recognitionResult?.timingContext.attemptID == result.timingContext.attemptID
+        else { return }
+        visionPOCSummary = summary
+    }
+    #endif
 
     private func recognitionStatusText(_ status: RecognitionStatus) -> String {
         switch status {

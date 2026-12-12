@@ -40,6 +40,15 @@ jobs:
           grep -q '^27\.' artifacts/iphoneos-sdk-version.txt
           grep -q '^27\.' artifacts/iphonesimulator-sdk-version.txt
           grep -Eq 'Swift version 6\.[2-9]' artifacts/swift-version.txt
+      - name: Select an iOS 27 Simulator when available
+        run: |
+          echo 'YUJIAN_EXPECT_VISION_POC=1' >> "$GITHUB_ENV"
+          if python3 -c 'import json,re,sys; d=json.load(open(sys.argv[1]))["devices"]; sys.exit(0 if any(re.search(r"iOS-27(?:-|$)", runtime) and any(device["isAvailable"] and device["name"].startswith("iPhone") for device in group) for runtime,group in d.items()) else 1)' artifacts/simulator-devices.json; then
+            echo 'YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR=27' >> "$GITHUB_ENV"
+            printf 'iOS 27 iPhone Simulator is available and selected for the POC.\n' | tee artifacts/vision-simulator-runtime-status.txt
+          else
+            printf 'No iOS 27 iPhone Simulator runtime is installed; the app regression will use an available iPhone Simulator and Vision runtime execution remains pending.\n' | tee artifacts/vision-simulator-runtime-status.txt
+          fi
       - name: Install XcodeGen
         run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
       - name: Install CocoaPods
