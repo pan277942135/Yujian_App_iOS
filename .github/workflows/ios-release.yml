@@ -12,7 +12,7 @@ env:
 jobs:
   archive:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/yujian-r1-2-v2'
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
