@@ -13,7 +13,25 @@ swift --version | tee "$artifact_directory/swift-version.txt"
 xcrun --sdk iphonesimulator --show-sdk-version | tee "$artifact_directory/ios-simulator-sdk-version.txt"
 
 xcodegen generate --spec "$repo_root/project.yml"
-pod install --deployment --project-directory="$repo_root" | tee "$artifact_directory/pod-install.log"
+runtime_pods_directory="${YUJIAN_ORT_PODS_DIR:-${TMPDIR:-/tmp}/yujian-onnxruntime-pods-1.29.0}"
+if [[ -f "$runtime_pods_directory/onnxruntime-c/onnxruntime-c.podspec" \
+  && -f "$runtime_pods_directory/onnxruntime-objc/onnxruntime-objc.podspec" ]]; then
+  # CocoaPods calculates local podspec checksums from the toolchain-built
+  # framework spec. Refresh those two derived values, then enforce the frozen
+  # versions, remote pod checksums and graph against the checked-in template.
+  pod install --project-directory="$repo_root" \
+    | tee "$artifact_directory/pod-install-local-spec-refresh.log"
+  python3 scripts/validate_materialized_podfile_lock.py \
+    --template "$repo_root/Podfile.lock.template" \
+    --lockfile "$repo_root/Podfile.lock" \
+    --runtime-directory "$runtime_pods_directory" \
+    | tee "$artifact_directory/pod-lock-validation.json"
+  pod install --deployment --project-directory="$repo_root" \
+    | tee "$artifact_directory/pod-install.log"
+else
+  pod install --deployment --project-directory="$repo_root" \
+    | tee "$artifact_directory/pod-install.log"
+fi
 (
   cd "$repo_root"
   sha256sum -c Models/SHA256SUMS
