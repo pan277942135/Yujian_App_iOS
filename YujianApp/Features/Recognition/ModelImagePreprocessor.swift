@@ -77,12 +77,17 @@ struct CanonicalRGBImage: Sendable {
         guard rendered else { throw ModelImagePreprocessorError.unableToRenderPixels }
 
         var rgb = [UInt8](repeating: 0, count: pixelCount.partialValue * 3)
-        for index in 0..<pixelCount.partialValue {
-            let source = index * 4
-            let target = index * 3
-            rgb[target] = rgba[source]
-            rgb[target + 1] = rgba[source + 1]
-            rgb[target + 2] = rgba[source + 2]
+        // CGContext bitmap storage is bottom-up; expose top-to-bottom RGB rows.
+        for y in 0..<image.height {
+            let targetRow = y * image.width * 3
+            let sourceRow = (image.height - 1 - y) * image.width * 4
+            for x in 0..<image.width {
+                let source = sourceRow + x * 4
+                let target = targetRow + x * 3
+                rgb[target] = rgba[source]
+                rgb[target + 1] = rgba[source + 1]
+                rgb[target + 2] = rgba[source + 2]
+            }
         }
         return Self(width: image.width, height: image.height, pixels: rgb)
     }
