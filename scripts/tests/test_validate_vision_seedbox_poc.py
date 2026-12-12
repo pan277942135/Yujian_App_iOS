@@ -76,7 +76,7 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
             "vision_asset_status_after_ready_wait": "ready",
             "vision_asset_ready_wait_outcome": "READY_AFTER_DOWNLOAD_OR_POLL",
             "vision_asset_ready_wait_duration_ms": 0.1,
-            "vision_asset_ready_wait_max_ms": 5000,
+            "vision_asset_ready_wait_max_ms": 8000,
             "vision_asset_status_timeline": [
                 {"phase": "before_download", "status": "notReady", "elapsed_ms": 0.1, "error": None},
                 {"phase": "immediately_after_download", "status": "ready", "elapsed_ms": 1.0, "error": None},
@@ -143,11 +143,12 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report["vision_asset_status_after_download"] = "notReady"
         report["vision_asset_status_after_ready_wait"] = "notReady"
         report["vision_asset_ready_wait_outcome"] = "ASSET_NOT_READY_TIMEOUT"
-        report["vision_asset_ready_wait_duration_ms"] = 5_000
+        report["vision_asset_ready_wait_duration_ms"] = 6_827.1
+        report["vision_asset_ready_wait_max_ms"] = 8_000
         report["vision_asset_status_timeline"].append({
             "phase": "ready_poll_10",
             "status": "notReady",
-            "elapsed_ms": 5_001,
+            "elapsed_ms": 6_827.1,
             "error": None,
         })
         report["quality_modes"][1].update({"status": "SKIPPED_ASSET_NOT_READY", "duration_ms": 0})

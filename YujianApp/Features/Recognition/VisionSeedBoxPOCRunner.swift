@@ -10,6 +10,8 @@ import YujianDomain
 
 @available(iOS 27.0, *)
 enum VisionSeedBoxPOCRunner {
+    private static let assetReadyWaitMaxMilliseconds = 8_000
+
     static func run(photo: PhotoDraft, result: NativeRecognitionResult) async -> String {
         let context = result.timingContext
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -973,7 +975,7 @@ enum VisionSeedBoxPOCRunner {
             "vision_asset_ready_wait_outcome": assetReadyWaitOutcome,
             "vision_asset_status_after": assetStatusAfter as Any? ?? NSNull(),
             "vision_asset_ready_wait_duration_ms": assetReadyWaitDurationMilliseconds,
-            "vision_asset_ready_wait_max_ms": 5_000,
+            "vision_asset_ready_wait_max_ms": assetReadyWaitMaxMilliseconds,
             "vision_asset_status_timeline": assetStatusTimeline,
             "vision_failures": visionFailures,
             "vision_api_revision": apiRevision as Any? ?? NSNull(),
