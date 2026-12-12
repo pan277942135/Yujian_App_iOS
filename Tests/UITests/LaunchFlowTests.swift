@@ -17,6 +17,7 @@ final class LaunchFlowTests: XCTestCase {
         app.tabBars.buttons["识鱼"].tap()
         XCTAssertTrue(app.navigationBars["拍照识鱼"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["choose-photo"].exists)
+        XCTAssertTrue(app.staticTexts["自动识别等待验证"].exists)
     }
 
     @MainActor
@@ -87,6 +88,9 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["classifier-tensor-contract"].exists)
         XCTAssertTrue(app.staticTexts["recognition-result-photo-sha"].label.contains(String(photoSHA256.prefix(12))))
         XCTAssertTrue(app.staticTexts["recognition-top-1"].exists)
+        #if compiler(>=6.2)
+        XCTAssertTrue(app.buttons["run-vision-mask-diagnostics"].exists)
+        #endif
         addScreenshot("actual-model-result", from: app)
         if runVisionPOC {
             let visionSummary = app.staticTexts

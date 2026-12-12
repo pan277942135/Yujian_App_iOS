@@ -6,6 +6,9 @@ on:
 permissions:
   contents: read
 
+env:
+  YUJIAN_RECOGNITION_CANDIDATE_ADMISSION: ${{ github.ref == 'refs/heads/codex/yujian-r1-2-v2' && 'YES' || 'NO' }}
+
 jobs:
   archive:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/yujian-r1-2-v2'
@@ -129,6 +132,7 @@ jobs:
             -configuration Release \
             -derivedDataPath "$RUNNER_TEMP/yujian-ios-device-derived-data" \
             ARCHS=arm64 \
+            YUJIAN_RECOGNITION_CANDIDATE_ADMISSION="$YUJIAN_RECOGNITION_CANDIDATE_ADMISSION" \
             YUJIAN_SOURCE_SHA="$GITHUB_SHA" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -144,6 +148,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/yujian-ios-device-derived-data" \
             ARCHS=arm64 \
             -archivePath artifacts/YujianApp.xcarchive \
+            YUJIAN_RECOGNITION_CANDIDATE_ADMISSION="$YUJIAN_RECOGNITION_CANDIDATE_ADMISSION" \
             YUJIAN_SOURCE_SHA="$GITHUB_SHA" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -155,7 +160,7 @@ jobs:
           executable="$app/YujianApp"
           test -d "$app"
           test -f "$executable"
-          lipo -verify_arch arm64 "$executable"
+          lipo "$executable" -verify_arch arm64
           python3 - "$GITHUB_SHA" "$app" <<'PY'
           import hashlib
           import json
@@ -191,6 +196,13 @@ jobs:
           embedded_source = info.get("YUJIAN_SOURCE_SHA")
           if embedded_source != source_sha:
               raise SystemExit("archived app source SHA does not match the workflow SHA")
+          admission_setting = str(info.get("YUJIAN_RECOGNITION_CANDIDATE_ADMISSION", "")).strip().lower()
+          candidate_admission_enabled = admission_setting in {"1", "true", "yes"}
+          expected_admission = os.environ["YUJIAN_RECOGNITION_CANDIDATE_ADMISSION"].strip().lower() in {
+              "1", "true", "yes"
+          }
+          if candidate_admission_enabled != expected_admission:
+              raise SystemExit("Device archive candidate admission setting does not match the selected branch")
           if info.get("CFBundleIdentifier") != "com.yujian.ai.ios":
               raise SystemExit("archived app Bundle ID is unexpected")
           if "arm64" not in architectures:
@@ -206,6 +218,7 @@ jobs:
               "bundle_id": info["CFBundleIdentifier"],
               "version": info.get("CFBundleShortVersionString"),
               "build_number": info.get("CFBundleVersion"),
+              "recognition_candidate_admission_enabled": candidate_admission_enabled,
               "minimum_ios": info.get("MinimumOSVersion"),
               "architectures": architectures,
               "model_assets": actual_models,

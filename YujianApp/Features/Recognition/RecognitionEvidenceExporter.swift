@@ -49,7 +49,8 @@ enum RecognitionEvidenceExporter {
         let detector = try json(detectorSummary(for: result))
         let classifier = try json(classifierSummary(for: result))
         let bbox = try json(bboxContract(for: result))
-        let mask = try json(maskSummary())
+        let vision = visionDiagnosticEvidence(for: context)
+        let mask = try json(maskSummary(visionReport: vision.report))
         let catchReadback = RecognitionDiagnostics.catchReadbackJSON(for: context)
         let resultData = try json(resultSummary(
             context: context,
@@ -83,6 +84,7 @@ enum RecognitionEvidenceExporter {
             ("classifier_summary.json", classifier),
             ("bbox_contract.json", bbox),
             ("mask_summary.json", mask),
+            ("vision_seedbox_diagnostics.json", vision.data),
             ("result_summary.json", resultData),
             ("memory_samples.jsonl", memory),
             ("failures.json", failureData)
@@ -98,6 +100,7 @@ enum RecognitionEvidenceExporter {
             "privacy": [
                 "original_photo_included": false,
                 "photo_tensor_included": false,
+                "vision_mask_images_included": false,
                 "location_text_included": false,
                 "story_text_included": false,
                 "credentials_included": false
@@ -207,18 +210,70 @@ enum RecognitionEvidenceExporter {
         ]
     }
 
-    private static func maskSummary() -> [String: Any] {
-        [
+    private static func visionDiagnosticEvidence(
+        for context: RecognitionTimingContext
+    ) -> (report: [String: Any], data: Data) {
+        let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let reportURL = documentsURL
+            .appendingPathComponent("RecognitionEvidence", isDirectory: true)
+            .appendingPathComponent("VisionSeedBoxPOC", isDirectory: true)
+            .appendingPathComponent(context.attemptID.uuidString.lowercased(), isDirectory: true)
+            .appendingPathComponent("vision-seedbox-poc.json")
+
+        if let data = try? Data(contentsOf: reportURL),
+           let report = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           report["attempt_id"] as? String == context.attemptID.uuidString.lowercased(),
+           report["photo_sha256"] as? String == context.photoSHA256,
+           report["production_mask_admitted"] as? Bool == false {
+            return (report, data)
+        }
+
+        let report: [String: Any] = [
+            "schema_version": 1,
             "status": "NOT_RUN_IN_RECOGNITION_PIPELINE",
-            "mask_emitted": false,
+            "attempt_id": context.attemptID.uuidString.lowercased(),
+            "photo_sha256": context.photoSHA256,
+            "source_sha": context.sourceSHA as Any? ?? NSNull(),
+            "production_mask_admitted": false,
+            "quality_modes": [],
+            "foreground_instance_mask": ["status": "NOT_RUN"],
+            "ground_truth_quality_evaluation": "NOT_RUN_NO_REVIEWED_45_PHOTO_MASK_DATASET"
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])) ?? Data("{}".utf8)
+        return (report, data)
+    }
+
+    private static func maskSummary(visionReport: [String: Any]) -> [String: Any] {
+        let qualityModes = visionReport["quality_modes"] as? [[String: Any]] ?? []
+        var modeStatuses: [String: String] = [:]
+        for mode in qualityModes {
+            guard let quality = mode["quality_level"] as? String,
+                  let status = mode["status"] as? String
+            else { continue }
+            modeStatuses[quality] = status
+        }
+        let foregroundInstance = visionReport["foreground_instance_mask"] as? [String: Any] ?? [:]
+        let hasSeedBoxMask = qualityModes.contains {
+            ($0["status"] as? String)?.hasPrefix("MASK_OUTPUT") == true
+        }
+        let hasForegroundMask = foregroundInstance["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"
+        let maskEmitted = hasSeedBoxMask || hasForegroundMask
+        return [
+            "status": maskEmitted
+                ? "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"
+                : (visionReport["status"] as? String ?? "NOT_RUN"),
+            "mask_emitted": maskEmitted,
             "bbox_used_as_mask": false,
-            "vision_adapter_compiled_in_separate_xcode27_workflow": true,
-            "quality_modes": [
-                "fast": "NOT_RUN",
-                "balanced": "NOT_RUN",
-                "accurate": "NOT_RUN"
-            ],
-            "reason": "SeedBox runtime adapter has not been connected to the production recognition attempt."
+            "production_mask_admitted": false,
+            "vision_diagnostic_report_included": true,
+            "vision_report_status": visionReport["status"] as? String ?? "UNKNOWN",
+            "quality_modes": modeStatuses,
+            "foreground_instance_mask_status": foregroundInstance["status"] as? String ?? "NOT_RUN",
+            "ground_truth_quality_evaluation": visionReport["ground_truth_quality_evaluation"] as? String
+                ?? "NOT_RUN_NO_REVIEWED_45_PHOTO_MASK_DATASET",
+            "reason": maskEmitted
+                ? "A real Vision mask was exported as QA diagnostic evidence only."
+                : "Vision diagnostics did not emit a mask for this attempt."
         ]
     }
 
@@ -265,6 +320,7 @@ enum RecognitionEvidenceExporter {
             "bundle_identifier": optionalJSONValue(Bundle.main.bundleIdentifier),
             "app_version": optionalJSONValue(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String),
             "build_number": optionalJSONValue(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String),
+            "recognition_candidate_admission_enabled": RecognitionAdmission.isEnabled,
             "evidence_schema_version": 1
         ]
     }

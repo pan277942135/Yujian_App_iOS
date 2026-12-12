@@ -11,7 +11,14 @@ from validate_recognition_evidence import REQUIRED_TIMING_STAGES, validate
 
 
 class RecognitionEvidenceValidationTests(unittest.TestCase):
-    def write_evidence(self, archive_path: Path, *, include_photo: bool = False, attempt_mismatch: bool = False) -> None:
+    def write_evidence(
+        self,
+        archive_path: Path,
+        *,
+        include_photo: bool = False,
+        attempt_mismatch: bool = False,
+        vision_mask_returned: bool = False,
+    ) -> None:
         attempt_id = "b2083f94-40aa-4a63-b663-338160b912f0"
         other_attempt_id = "12283f94-40aa-4a63-b663-338160b912f0"
         payloads = {
@@ -37,7 +44,20 @@ class RecognitionEvidenceValidationTests(unittest.TestCase):
                 "output_logits": [0.0] * 15,
             },
             "bbox_contract.json": {"status": "ready"},
-            "mask_summary.json": {"mask_emitted": False},
+            "mask_summary.json": {
+                "mask_emitted": vision_mask_returned,
+                "bbox_used_as_mask": False,
+                "production_mask_admitted": False,
+            },
+            "vision_seedbox_diagnostics.json": {
+                "status": "SEEDBOX_RUNTIME_MASKS_RETURNED" if vision_mask_returned else "SEEDBOX_ASSET_NOT_READY",
+                "attempt_id": attempt_id,
+                "photo_sha256": "c" * 64,
+                "production_mask_admitted": False,
+                "quality_modes": ([{"quality_level": "fast", "status": "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"}]
+                                  if vision_mask_returned else [{"quality_level": "fast", "status": "ASSET_NOT_READY"}]),
+                "foreground_instance_mask": {"status": "NOT_RUN"},
+            },
             "result_summary.json": {
                 "save_status": "READBACK_CONFIRMED",
                 "saved_catch_readback": {
@@ -57,9 +77,11 @@ class RecognitionEvidenceValidationTests(unittest.TestCase):
         manifest = {
             "schema_version": 1,
             "attempt_id": attempt_id,
+            "photo_sha256": "c" * 64,
             "privacy": {
                 "original_photo_included": False,
                 "photo_tensor_included": False,
+                "vision_mask_images_included": False,
                 "location_text_included": False,
                 "story_text_included": False,
             },
@@ -101,6 +123,14 @@ class RecognitionEvidenceValidationTests(unittest.TestCase):
             self.write_evidence(archive_path, attempt_mismatch=True)
             with self.assertRaisesRegex(ValueError, "different attempt"):
                 validate(archive_path)
+
+    def test_accepts_real_vision_mask_as_diagnostic_only_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive_path = Path(directory) / "evidence.zip"
+            self.write_evidence(archive_path, vision_mask_returned=True)
+            result = validate(archive_path)
+        self.assertTrue(result["valid"])
+        self.assertTrue(result["diagnostic_mask_emitted"])
 
 
 if __name__ == "__main__":

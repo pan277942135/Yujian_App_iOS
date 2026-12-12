@@ -20,6 +20,7 @@ REQUIRED = {
     "classifier_summary.json",
     "bbox_contract.json",
     "mask_summary.json",
+    "vision_seedbox_diagnostics.json",
     "result_summary.json",
     "memory_samples.jsonl",
     "failures.json",
@@ -65,7 +66,13 @@ def validate(path: Path) -> dict:
         if not isinstance(attempt_id, str) or not attempt_id:
             raise ValueError("manifest attempt_id is missing")
         privacy = manifest.get("privacy", {})
-        for key in ("original_photo_included", "photo_tensor_included", "location_text_included", "story_text_included"):
+        for key in (
+            "original_photo_included",
+            "photo_tensor_included",
+            "vision_mask_images_included",
+            "location_text_included",
+            "story_text_included",
+        ):
             if privacy.get(key) is not False:
                 raise ValueError(f"manifest privacy field {key} must be false")
 
@@ -101,6 +108,16 @@ def validate(path: Path) -> dict:
         bbox = read_json(archive, "bbox_contract.json")
         result = read_json(archive, "result_summary.json")
         mask = read_json(archive, "mask_summary.json")
+        vision = read_json(archive, "vision_seedbox_diagnostics.json")
+        photo_sha = manifest.get("photo_sha256")
+        if not isinstance(photo_sha, str) or vision.get("photo_sha256") != photo_sha:
+            raise ValueError("Vision diagnostics do not belong to the exported photo")
+        if vision.get("attempt_id", "").lower() != attempt_id.lower():
+            raise ValueError("Vision diagnostics contain a different attempt")
+        if vision.get("production_mask_admitted") is not False or mask.get("production_mask_admitted") is not False:
+            raise ValueError("Vision QA evidence must not admit a production mask")
+        if mask.get("bbox_used_as_mask") is not False:
+            raise ValueError("a detector BBOX must not be exported as a mask")
         if detector.get("status") != "EXECUTED" or not detector.get("input_tensor_sha256") or not detector.get("output_tensor_sha256"):
             raise ValueError("ONNX detector evidence is incomplete")
         if classifier.get("status") != "EXECUTED" or classifier.get("output_tensor_shape") != [1, 15]:
@@ -114,8 +131,17 @@ def validate(path: Path) -> dict:
         catch_readback = result.get("saved_catch_readback")
         if not isinstance(catch_readback, dict) or catch_readback.get("attempt_id", "").lower() != attempt_id.lower():
             raise ValueError("saved catch readback does not belong to the exported attempt")
-        if mask.get("mask_emitted") is not False:
-            raise ValueError("the smoke run must not claim a SeedBox mask")
+        quality_modes = vision.get("quality_modes", [])
+        foreground_mask = vision.get("foreground_instance_mask", {})
+        expected_mask_emitted = any(
+            isinstance(mode, dict) and str(mode.get("status", "")).startswith("MASK_OUTPUT")
+            for mode in quality_modes
+        ) or (
+            isinstance(foreground_mask, dict)
+            and foreground_mask.get("status") == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"
+        )
+        if mask.get("mask_emitted") is not expected_mask_emitted:
+            raise ValueError("mask summary does not match the real Vision diagnostic output")
 
         memory_lines = [json.loads(line) for line in archive.read("memory_samples.jsonl").splitlines() if line.strip()]
         if not memory_lines or any(sample.get("attempt_id", "").lower() != attempt_id.lower() for sample in memory_lines):
@@ -130,6 +156,8 @@ def validate(path: Path) -> dict:
             "classifier_logit_count": len(classifier["output_logits"]),
             "saved_species_key": (result.get("saved_catch_readback") or {}).get("saved_species_key"),
             "original_photo_included": False,
+            "vision_report_status": vision.get("status"),
+            "diagnostic_mask_emitted": expected_mask_emitted,
         }
 
 

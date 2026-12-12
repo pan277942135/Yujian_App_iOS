@@ -28,6 +28,7 @@ struct RecognitionView: View {
     @State private var evidenceFilename = "recognition-evidence.zip"
     @State private var evidenceExportMessage: String?
     @State private var visionPOCSummary: String?
+    @State private var isRunningVisionPOC = false
 
     var body: some View {
         NavigationStack {
@@ -81,6 +82,24 @@ struct RecognitionView: View {
                         }
                         if let recognitionResult {
                             recognitionResultCard(recognitionResult)
+                            #if compiler(>=6.2)
+                            if let selectedPhoto {
+                                Button {
+                                    Task { await runVisionSeedBoxPOC(photo: selectedPhoto, result: recognitionResult) }
+                                } label: {
+                                    if isRunningVisionPOC {
+                                        ProgressView("正在运行 Vision 分割诊断…")
+                                            .frame(maxWidth: .infinity)
+                                    } else {
+                                        Label("运行 Vision 分割诊断", systemImage: "viewfinder")
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isRunningVisionPOC)
+                                .accessibilityIdentifier("run-vision-mask-diagnostics")
+                            }
+                            #endif
                         }
                         if lastEvidenceContext != nil {
                             Button {
@@ -95,7 +114,7 @@ struct RecognitionView: View {
                                 }
                             }
                             .buttonStyle(.bordered)
-                            .disabled(isPreparingEvidence)
+                            .disabled(isPreparingEvidence || isRunningVisionPOC)
                             .accessibilityIdentifier("export-recognition-evidence")
                             if let evidenceExportMessage {
                                 Text(evidenceExportMessage)
@@ -573,6 +592,13 @@ struct RecognitionView: View {
     #if compiler(>=6.2)
     @MainActor
     private func runVisionSeedBoxPOC(photo: PhotoDraft, result: NativeRecognitionResult) async {
+        guard !isRunningVisionPOC,
+              selectedPhoto?.id == photo.id,
+              recognitionResult?.timingContext.attemptID == result.timingContext.attemptID
+        else { return }
+        isRunningVisionPOC = true
+        defer { isRunningVisionPOC = false }
+
         let summary: String
         if #available(iOS 27.0, *) {
             summary = await VisionSeedBoxPOCRunner.run(photo: photo, result: result)
