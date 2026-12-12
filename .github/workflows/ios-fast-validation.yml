@@ -61,10 +61,48 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r requirements-preprocessing-experiments.txt
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
+      - name: Compute CocoaPods download cache identity
+        id: cocoapods-key
+        run: |
+          set -euo pipefail
+          fingerprint="$({
+            printf 'cocoapods=%s\n' "$(pod --version)"
+            shasum -a 256 Podfile Podfile.lock.template
+          } | shasum -a 256 | awk '{print $1}')"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore CocoaPods download and spec cache
+        id: cocoapods-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos/trunk
+          key: ios-cocoapods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cocoapods-key.outputs.fingerprint }}
       - name: Materialize locked CocoaPods dependency graph
         run: |
           mkdir -p artifacts
           python3 scripts/materialize_podfile_lock.py "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0"
+      - name: Record CocoaPods cache validation
+        env:
+          CACHE_KEY: ios-cocoapods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cocoapods-key.outputs.fingerprint }}
+          CACHE_HIT: ${{ steps.cocoapods-cache.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.cocoapods-cache.outputs.cache-matched-key }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          payload = {
+              "key": os.environ["CACHE_KEY"],
+              "exact_cache_hit": os.environ.get("CACHE_HIT") == "true",
+              "matched_key": os.environ.get("CACHE_MATCHED_KEY") or None,
+              "integrity_gate": "Podfile.lock.template + materialized lock validation after pod install",
+          }
+          Path("artifacts/cocoapods-cache-status.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
       - name: Compute ONNX Runtime cache identity
         id: runtime-key
         run: |
@@ -107,6 +145,14 @@ jobs:
           YUJIAN_DERIVED_DATA_CACHE_MATCHED_KEY: ${{ steps.derived-data.outputs.cache-matched-key }}
           YUJIAN_DERIVED_DATA_CACHE_KEY_PREFIX: ios-derived-data-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.sha }}-
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
+      - name: Save validated CocoaPods download and spec cache
+        if: ${{ success() && github.event_name != 'pull_request' && steps.cocoapods-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos/trunk
+          key: ios-cocoapods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cocoapods-key.outputs.fingerprint }}
       - name: Save successful Simulator DerivedData
         if: success()
         uses: actions/cache/save@v4

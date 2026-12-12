@@ -34,6 +34,40 @@ finish_phase
 begin_phase xcodegen
 xcodegen generate --spec "$repo_root/project.yml"
 finish_phase
+
+device_id="$(xcrun simctl list devices available -j | python3 -c 'import json,os,re,sys; d=json.load(sys.stdin)["devices"]; required=os.environ.get("YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR"); devices=((runtime,x) for runtime,group in d.items() for x in group if x["isAvailable"] and x["name"].startswith("iPhone") and (not required or (re.search(r"iOS-(\d+)",runtime) and re.search(r"iOS-(\d+)",runtime).group(1)==required))); item=next(devices,None); print(item[1]["udid"] if item else ""); sys.exit(0 if item else 1)')"
+if [[ -z "$device_id" ]]; then
+  required_major="${YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR:-any}"
+  printf 'No available iPhone Simulator matches the required iOS major version: %s\n' "$required_major" >&2
+  exit 5
+fi
+printf '%s\n' "$device_id" > "$artifact_directory/simulator-device-id.txt"
+simulator_details="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; target=sys.argv[1]; print(next(runtime + " · " + device["name"] for runtime,group in d.items() for device in group if device["udid"]==target))' "$device_id")"
+printf '%s\n' "$simulator_details" > "$artifact_directory/simulator-device-runtime.txt"
+simulator_boot_started_at="$(date +%s)"
+xcrun simctl boot "$device_id" 2>/dev/null || true
+simulator_app=""
+for candidate_app in \
+  "$(xcode-select -p)/Applications/Simulator.app" \
+  "/Applications/Simulator.app"; do
+  if [[ -d "$candidate_app" ]]; then
+    simulator_app="$candidate_app"
+    break
+  fi
+done
+if [[ -n "$simulator_app" ]]; then
+  printf '%s\n' "$simulator_app" > "$artifact_directory/simulator-app-path.txt"
+  open -a "$simulator_app" --args -CurrentDeviceUDID "$device_id"
+else
+  printf 'Simulator.app is not installed at the standard Xcode paths; continuing with the booted device through simctl.\n' \
+    | tee "$artifact_directory/simulator-app-path.txt"
+fi
+(
+  xcrun simctl bootstatus "$device_id" -b
+  date +%s > "$artifact_directory/simulator-boot-completed-epoch.txt"
+) > "$artifact_directory/simulator-boot-status.log" 2>&1 &
+simulator_boot_pid=$!
+
 runtime_pods_directory="${YUJIAN_ORT_PODS_DIR:-${TMPDIR:-/tmp}/yujian-onnxruntime-pods-1.29.0}"
 if [[ -f "$runtime_pods_directory/onnxruntime-c/onnxruntime-c.podspec" \
   && -f "$runtime_pods_directory/onnxruntime-objc/onnxruntime-objc.podspec" ]]; then
@@ -129,35 +163,9 @@ find_unit_test_bundle() {
     -name 'YujianAppTests.xctest' -print -quit 2>/dev/null || true
 }
 
-device_id="$(xcrun simctl list devices available -j | python3 -c 'import json,os,re,sys; d=json.load(sys.stdin)["devices"]; required=os.environ.get("YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR"); devices=((runtime,x) for runtime,group in d.items() for x in group if x["isAvailable"] and x["name"].startswith("iPhone") and (not required or (re.search(r"iOS-(\d+)",runtime) and re.search(r"iOS-(\d+)",runtime).group(1)==required))); item=next(devices,None); print(item[1]["udid"] if item else ""); sys.exit(0 if item else 1)')"
-if [[ -z "$device_id" ]]; then
-  required_major="${YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR:-any}"
-  printf 'No available iPhone Simulator matches the required iOS major version: %s\n' "$required_major" >&2
-  exit 5
-fi
-begin_phase simulator_boot
-printf '%s\n' "$device_id" > "$artifact_directory/simulator-device-id.txt"
-simulator_details="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; target=sys.argv[1]; print(next(runtime + " · " + device["name"] for runtime,group in d.items() for device in group if device["udid"]==target))' "$device_id")"
-printf '%s\n' "$simulator_details" > "$artifact_directory/simulator-device-runtime.txt"
-xcrun simctl boot "$device_id" 2>/dev/null || true
-simulator_app=""
-for candidate_app in \
-  "$(xcode-select -p)/Applications/Simulator.app" \
-  "/Applications/Simulator.app"; do
-  if [[ -d "$candidate_app" ]]; then
-    simulator_app="$candidate_app"
-    break
-  fi
-done
-if [[ -n "$simulator_app" ]]; then
-  printf '%s\n' "$simulator_app" > "$artifact_directory/simulator-app-path.txt"
-  open -a "$simulator_app" --args -CurrentDeviceUDID "$device_id"
-else
-  printf 'Simulator.app is not installed at the standard Xcode paths; continuing with the booted device through simctl.\n' \
-    | tee "$artifact_directory/simulator-app-path.txt"
-fi
-xcrun simctl bootstatus "$device_id" -b
-finish_phase
+wait "$simulator_boot_pid"
+simulator_boot_completed_at="$(cat "$artifact_directory/simulator-boot-completed-epoch.txt")"
+printf 'simulator_boot\t%s\n' "$((simulator_boot_completed_at - simulator_boot_started_at))" >> "$timing_file"
 
 rm -rf "$artifact_directory/YujianApp.xcresult"
 test_bundle="$derived_data_directory/Build/Products/Debug-iphonesimulator/YujianAppUITests-Runner.app/PlugIns/YujianAppUITests.xctest"
