@@ -62,6 +62,24 @@ else
     build | tee "$artifact_directory/ios-build.log"
 fi
 
+resolve_ui_test_binary() {
+  local bundle_path="$1"
+  local executable_name=""
+
+  if [[ -f "$bundle_path/Info.plist" ]]; then
+    executable_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle_path/Info.plist" 2>/dev/null || true)"
+  fi
+  if [[ -z "$executable_name" ]]; then
+    # Xcode 16's build-for-testing output may omit Info.plist from the .xctest
+    # bundle. Its linked test binary uses the bundle's target name.
+    executable_name="$(basename "${bundle_path%.xctest}")"
+  fi
+
+  if [[ -f "$bundle_path/$executable_name" ]]; then
+    printf '%s\n' "$bundle_path/$executable_name"
+  fi
+}
+
 device_id="$(xcrun simctl list devices available -j | python3 -c 'import json,os,re,sys; d=json.load(sys.stdin)["devices"]; required=os.environ.get("YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR"); devices=((runtime,x) for runtime,group in d.items() for x in group if x["isAvailable"] and x["name"].startswith("iPhone") and (not required or (re.search(r"iOS-(\d+)",runtime) and re.search(r"iOS-(\d+)",runtime).group(1)==required))); item=next(devices,None); print(item[1]["udid"] if item else ""); sys.exit(0 if item else 1)')"
 if [[ -z "$device_id" ]]; then
   required_major="${YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR:-any}"
@@ -92,11 +110,7 @@ xcrun simctl bootstatus "$device_id" -b
 
 rm -rf "$artifact_directory/YujianApp.xcresult"
 test_bundle="$derived_data_directory/Build/Products/Debug-iphonesimulator/YujianAppUITests-Runner.app/PlugIns/YujianAppUITests.xctest"
-test_executable=""
-if [[ -f "$test_bundle/Info.plist" ]]; then
-  test_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$test_bundle/Info.plist" 2>/dev/null || true)"
-fi
-test_binary="$test_bundle/$test_executable"
+test_binary="$(resolve_ui_test_binary "$test_bundle")"
 cached_test_run="$(find "$derived_data_directory" -type f \
   -name '*.xctestrun' -print -quit 2>/dev/null || true)"
 cached_app_path=""
@@ -162,10 +176,19 @@ test_arguments=(
   "${shared_test_arguments[@]}"
   -resultBundlePath "$artifact_directory/YujianApp.xcresult"
 )
-if [[ "$use_cached_test_products" == "1" ]]; then
+run_ui_tests() {
+  local operation="$1"
   YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
     "${test_arguments[@]}" \
-    test-without-building | tee "$artifact_directory/ios-ui-tests.log"
+    "$operation" | tee "$artifact_directory/ios-ui-tests.log"
+}
+ui_test_exit_code=0
+if [[ "$use_cached_test_products" == "1" ]]; then
+  if run_ui_tests test-without-building; then
+    :
+  else
+    ui_test_exit_code=$?
+  fi
 elif [[ -n "$cache_key_prefix" ]]; then
   cache_status_before_build="$cache_status"
   YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
@@ -173,11 +196,7 @@ elif [[ -n "$cache_key_prefix" ]]; then
     build-for-testing | tee "$artifact_directory/ios-build.log"
   cached_test_run="$(find "$derived_data_directory" -type f \
     -name '*.xctestrun' -print -quit 2>/dev/null || true)"
-  test_executable=""
-  if [[ -f "$test_bundle/Info.plist" ]]; then
-    test_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$test_bundle/Info.plist" 2>/dev/null || true)"
-  fi
-  test_binary="$test_bundle/$test_executable"
+  test_binary="$(resolve_ui_test_binary "$test_bundle")"
   cached_app_path=""
   for candidate_app in "$derived_data_directory/Build/Products/Debug-iphonesimulator"/*.app; do
     [[ -d "$candidate_app" ]] || continue
@@ -223,13 +242,17 @@ with open(path, "w", encoding="utf-8") as output:
     json.dump(payload, output, indent=2)
     output.write("\n")
 PY
-  YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
-    "${test_arguments[@]}" \
-    test-without-building | tee "$artifact_directory/ios-ui-tests.log"
+  if run_ui_tests test-without-building; then
+    :
+  else
+    ui_test_exit_code=$?
+  fi
 else
-  YUJIAN_SOURCE_SHA="$source_sha" xcodebuild \
-    "${test_arguments[@]}" \
-    test | tee "$artifact_directory/ios-ui-tests.log"
+  if run_ui_tests test; then
+    :
+  else
+    ui_test_exit_code=$?
+  fi
 fi
 
 if ! xcrun xcresulttool export attachments \
@@ -242,6 +265,32 @@ then
 fi
 
 app_container="$(xcrun simctl get_app_container "$device_id" com.yujian.ai.ios data)"
+vision_poc_validation_exit_code=0
+vision_poc_directory="$app_container/Documents/RecognitionEvidence/VisionSeedBoxPOC"
+if [[ -d "$vision_poc_directory" ]]; then
+  mkdir -p "$artifact_directory/vision-seedbox-poc"
+  cp -R "$vision_poc_directory"/. "$artifact_directory/vision-seedbox-poc/"
+else
+  printf 'The app did not emit a Vision SeedBox POC result for this Simulator run.\n' \
+    > "$artifact_directory/vision-seedbox-poc-not-run.txt"
+fi
+if [[ "${YUJIAN_EXPECT_VISION_POC:-0}" == "1" ]]; then
+  if python3 scripts/validate_vision_seedbox_poc.py \
+    --directory "$artifact_directory/vision-seedbox-poc" \
+    --simulator-runtime-file "$artifact_directory/simulator-device-runtime.txt" \
+    | tee "$artifact_directory/vision-seedbox-poc-validation.json"; then
+    :
+  else
+    vision_poc_validation_exit_code=$?
+  fi
+fi
+if [[ "$ui_test_exit_code" != "0" ]]; then
+  exit "$ui_test_exit_code"
+fi
+if [[ "$vision_poc_validation_exit_code" != "0" ]]; then
+  exit "$vision_poc_validation_exit_code"
+fi
+
 evidence_directory="$app_container/Documents/RecognitionEvidence"
 evidence_file="$(find "$evidence_directory" -maxdepth 1 -type f -name 'recognition-evidence-*.zip' -print -quit 2>/dev/null || true)"
 if [[ -z "$evidence_file" ]]; then
@@ -284,21 +333,6 @@ else
   else
     exit "$parity_exit_code"
   fi
-fi
-
-vision_poc_directory="$app_container/Documents/RecognitionEvidence/VisionSeedBoxPOC"
-if [[ -d "$vision_poc_directory" ]]; then
-  mkdir -p "$artifact_directory/vision-seedbox-poc"
-  cp -R "$vision_poc_directory"/. "$artifact_directory/vision-seedbox-poc/"
-else
-  printf 'The app did not emit a Vision SeedBox POC result for this Simulator run.\n' \
-    > "$artifact_directory/vision-seedbox-poc-not-run.txt"
-fi
-if [[ "${YUJIAN_EXPECT_VISION_POC:-0}" == "1" ]]; then
-  python3 scripts/validate_vision_seedbox_poc.py \
-    --directory "$artifact_directory/vision-seedbox-poc" \
-    --simulator-runtime-file "$artifact_directory/simulator-device-runtime.txt" \
-    | tee "$artifact_directory/vision-seedbox-poc-validation.json"
 fi
 
 app_product_directory="$derived_data_directory/Build/Products/Debug-iphonesimulator"

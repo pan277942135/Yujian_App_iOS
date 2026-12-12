@@ -128,23 +128,26 @@ final class LaunchFlowTests: XCTestCase {
 
         let lengthField = app.textFields["catch-length"]
         XCTAssertTrue(lengthField.waitForExistence(timeout: 5))
-        lengthField.tap()
+        tapAndWaitForKeyboardFocus(lengthField)
         lengthField.typeText("34.5")
         let nextFieldButton = app.buttons["catch-focus-next"]
         XCTAssertTrue(nextFieldButton.waitForExistence(timeout: 5))
         nextFieldButton.tap()
         let weightField = app.textFields["catch-weight"]
         XCTAssertTrue(weightField.waitForExistence(timeout: 5))
+        waitForKeyboardFocus(weightField)
         weightField.typeText("2.1")
         nextFieldButton.tap()
         let locationField = app.textFields["catch-location"]
         XCTAssertTrue(locationField.waitForExistence(timeout: 5))
+        waitForKeyboardFocus(locationField)
         locationField.typeText("巢湖")
         nextFieldButton.tap()
         let storyField = app.descendants(matching: .any)
             .matching(identifier: "catch-story")
             .firstMatch
         XCTAssertTrue(storyField.waitForExistence(timeout: 5))
+        waitForKeyboardFocus(storyField)
         storyField.typeText(storyToken)
         let doneFieldButton = app.buttons["catch-focus-done"]
         XCTAssertTrue(doneFieldButton.waitForExistence(timeout: 5))
@@ -243,6 +246,32 @@ final class LaunchFlowTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    @MainActor
+    private func tapAndWaitForKeyboardFocus(_ field: XCUIElement) {
+        field.tap()
+        let firstWait = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hasKeyboardFocus == true"),
+            object: field
+        )
+        guard XCTWaiter.wait(for: [firstWait], timeout: 3) != .completed else { return }
+
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+        waitForKeyboardFocus(field)
+    }
+
+    @MainActor
+    private func waitForKeyboardFocus(_ field: XCUIElement) {
+        let focusWait = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hasKeyboardFocus == true"),
+            object: field
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [focusWait], timeout: 5),
+            .completed,
+            "Text input did not receive keyboard focus: \(field.identifier)"
+        )
     }
 
     private func solidJPEG(width: Int, height: Int, color: UIColor) throws -> Data {

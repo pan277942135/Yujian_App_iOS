@@ -139,14 +139,16 @@ struct CatchComposerView: View {
                         .disabled(species.isEmpty || selectedSpeciesKey.isEmpty || isSavingCatch)
                         .accessibilityIdentifier("save-catch")
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    if focusedField != .story {
-                        Button("下一项", action: focusNextInput)
-                            .accessibilityIdentifier("catch-focus-next")
+                ToolbarItem(placement: .keyboard) {
+                    HStack {
+                        Spacer(minLength: 0)
+                        if focusedField != .story {
+                            Button("下一项", action: focusNextInput)
+                                .accessibilityIdentifier("catch-focus-next")
+                        }
+                        Button("完成") { focusedField = nil }
+                            .accessibilityIdentifier("catch-focus-done")
                     }
-                    Button("完成") { focusedField = nil }
-                        .accessibilityIdentifier("catch-focus-done")
                 }
             }
             .task {
