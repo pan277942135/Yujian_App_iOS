@@ -1,25 +1,17 @@
 {
   "cache": {
-    "cache_hit": false,
-    "cache_key": "onnxruntime-ios-8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95",
-    "cold_build": true,
-    "fingerprint": "8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95",
-    "mode": "built",
+    "cache_hit": true,
+    "cache_key": "onnxruntime-ios-56dd61d88a5547e0195797d8fb84a5ff99f40ce9a5997884f241215289615cd7",
+    "cold_build": false,
+    "fingerprint": "56dd61d88a5547e0195797d8fb84a5ff99f40ce9a5997884f241215289615cd7",
+    "mode": "HIT_REKEYED",
     "valid": true
   },
-  "cache_validation_history": [
-    {
-      "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917456960",
-      "source_sha": "87b20bc09025b29f247d08c64d28bad23b6ab326",
-      "result": "HIT_REKEYED",
-      "cache_key": "onnxruntime-ios-54af9c0d584679400ccd2f255948b61ee1206d77f5faaac3fc7334f5b7065108",
-      "validation": "Legacy cache manifest and all 84 cached files verified; cache was promoted and saved.",
-      "elapsed_seconds": 0.4
-    }
-  ],
   "cache_key_identity": {
     "build_script_sha256": "e0b3c3aac12930276f0513620f6c339914e99fa36912ceb35977429c13abcfed",
     "build_settings_sha256": "6737c2c62d67305234e661b515fb2d2edad49335dddbe799b00a3a1574df0e63",
+    "dependency_lock_file": "Podfile.lock.template",
+    "dependency_lock_sha256": "835852b4f4ee119712e464e2aaac3cd35da027dc51df578d85f7818287d2477d",
     "iphoneos_sdk": "18.5",
     "onnxruntime_source_commit": "2e2543fbe9fae542f921d47a72d21d5a4ef0b710",
     "onnxruntime_version": "1.29.0",
@@ -32,18 +24,47 @@
         "x86_64"
       ]
     },
-    "pod_lock_sha256": "absent",
     "podfile_sha256": "515ad9441dd0ca4461f94d306f6418fbbfe3a403258fece485e1611d12d17dd4",
     "simulator_sdk": "18.5",
     "xcode_version_and_build": "Xcode 16.4\nBuild version 16F6"
   },
+  "cache_validation_history": [
+    {
+      "cache_key": "onnxruntime-ios-54af9c0d584679400ccd2f255948b61ee1206d77f5faaac3fc7334f5b7065108",
+      "elapsed_seconds": 0.4,
+      "result": "HIT_REKEYED",
+      "source_sha": "87b20bc09025b29f247d08c64d28bad23b6ab326",
+      "validation": "Legacy cache manifest and all 84 files verified and rekeyed; pod deployment then rejected the stale lock checksum.",
+      "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917456960"
+    },
+    {
+      "cache_key": "onnxruntime-ios-56dd61d88a5547e0195797d8fb84a5ff99f40ce9a5997884f241215289615cd7",
+      "elapsed_seconds": 0.4,
+      "result": "HIT_REKEYED",
+      "source_sha": "f4198c4f09f35e90746bf29558d41b39897b93ca",
+      "validation": "All 84 files verified and rekeyed; pod install --deployment passed; app compile stopped on a separate Sendable error.",
+      "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917998372"
+    }
+  ],
+  "initial_cold_build": {
+    "cache_key": "onnxruntime-ios-8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95",
+    "elapsed_seconds": 4759,
+    "file_count": 84,
+    "fingerprint": "8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95",
+    "manifest_sha256": "b4d28928b8e29d06ed0bc9a86bbd5491d7b46f34f39ff40097e452bad494dec4",
+    "mode": "built",
+    "source_sha": "d9b8670dea312cae2d43765785b4c5b35dd75062",
+    "valid": true,
+    "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48905851254"
+  },
+  "legacy_cache_fingerprint": "8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95",
   "runtime": "ONNX Runtime 1.29.0",
   "schema_version": 1,
   "source_commit": "2e2543fbe9fae542f921d47a72d21d5a4ef0b710",
-  "source_sha": "d9b8670dea312cae2d43765785b4c5b35dd75062",
-  "status": "COLD_BUILD_VERIFIED_AND_SAVED",
+  "source_sha": "f4198c4f09f35e90746bf29558d41b39897b93ca",
+  "status": "CURRENT_CACHE_VERIFIED_AND_SAVED",
   "verified_file_manifest": {
-    "cache_key": "onnxruntime-ios-8aa51049362b6ff6611bef0c8d54374faf8ef0661c15e8bafc9e3df218ff5d95",
+    "cache_key": "onnxruntime-ios-56dd61d88a5547e0195797d8fb84a5ff99f40ce9a5997884f241215289615cd7",
     "files": [
       {
         "path": "onnxruntime-c/Headers/cpu_provider_factory.h",
@@ -470,5 +491,5 @@
     "onnxruntime_version": "1.29.0",
     "schema_version": 1
   },
-  "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48905851254"
+  "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917998372"
 }

@@ -40,4 +40,11 @@ The most recent verified pre-R1.1 L2 run is [48794223909](https://github.com/pan
 - The Simulator workflow then stopped at `pod install --deployment` before Swift compilation: the lock template had ONNX Runtime ObjC spec checksum `a11e763f…`, while the cached generated podspec resolved to `bb6d98c6…`.
 - The lock template and its materialization test now pin the checksum observed in the CI failure. The next run must validate the corrected lock, Swift actor fix, and Simulator test path.
 
-The cache warm-repeat timing and P95 remain unmeasured. Neither run has reached Simulator boot or UI tests.
+## Corrected lockfile and Swift actor follow-up
+
+- Run: [48917998372](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917998372), source `f4198c4f09f35e90746bf29558d41b39897b93ca`, 6m31s.
+- The current lock-template fingerprint restored and rekeyed the same verified 84-file Runtime cache in about 0.4s. `pod install --deployment` then passed with the corrected `bb6d98c6…` local podspec checksum.
+- Swift compilation reached the Evidence exporter and rejected returning non-Sendable `[String: Any]` from a MainActor-isolated method. The local follow-up now reads only the two `UIDevice` strings on MainActor, then builds the dictionary outside that actor.
+- The run stopped during app compilation before Simulator boot or UI tests. The cache key and manifest for the corrected dependency lock are valid and saved.
+
+The cache warm-repeat timing and P95 remain unmeasured. No run has reached Simulator boot or UI tests.

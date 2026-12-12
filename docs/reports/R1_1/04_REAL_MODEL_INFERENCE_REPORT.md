@@ -17,8 +17,17 @@ The machine-readable output is [04_python_model_reference_yellow_catfish.json](0
 
 ## iOS Simulator
 
-The committed XCUITest passes this CC BY 3.0 image through the app fixture handoff, production ONNX/TFLite adapters, single-fish gate, editable catch form, local persistence/readback, relaunch, and Evidence export. It does not substitute model outputs. Runs 48905851254 and 48917456960 stopped before Simulator launch, first on Swift actor isolation and then on the stale Podfile lock checksum. The fixes require a new macOS run.
+The committed XCUITest passes this CC BY 3.0 image through the app fixture handoff, production ONNX/TFLite adapters, single-fish gate, editable catch form, local persistence/readback, relaunch, and Evidence export. It does not substitute model outputs. Run 48917998372 passed CocoaPods deployment but stopped on a Swift 6 Sendable error before Simulator launch. The string-only MainActor fix requires another macOS run.
 
 ## Fixture authorization
 
 The photo is Huangdan2060's Wikimedia Commons Pelteobagrus fulvidraco image under CC BY 3.0. Attribution and derivative SHA are in [UITest resource README](../../../Tests/UITests/Resources/README.md). This is a positive smoke photo, not a 15-class benchmark.
+
+The four Android `test_catches` files were SHA-256 inventoried but not copied into this Public repository: no photo license or attribution was found beside them or in the upstream third-party notices. The second file also has PNG bytes despite its `.jpg` suffix.
+
+| Android test fixture | SHA-256 |
+|---|---|
+| `test_fish_01_catfish.jpg` | `a01d70680eadfceac1b9a53ecf6a30ceb01b538bea76972dcad15780cfc6662f` |
+| `test_fish_02_yellow_catfish.jpg` | `9a761a78be05a6635b5b545657aae59fef948ff12c67f7574cb4310d4d41c70e` |
+| `test_fish_03_mandarin_fish.jpg` | `ad0c22956cc11288972e0b3d958508f0dd0cb3f3ec44f335af27e258f211b154` |
+| `test_fish_04_mandarin_perch.jpg` | `88987b1d31db0f76e8680b4ded1b3ecebbcc3962dab521b9f7b1e4dae6718a7e` |

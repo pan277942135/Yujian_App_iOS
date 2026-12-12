@@ -65,7 +65,13 @@ enum RecognitionEvidenceExporter {
             "raw_error_text_included": false
         ])
         let build = try json(buildIdentity(context: context))
-        let environment = try json(await environmentIdentity())
+        let deviceIdentity = await MainActor.run {
+            (systemVersion: UIDevice.current.systemVersion, model: UIDevice.current.model)
+        }
+        let environment = try json(environmentIdentity(
+            systemVersion: deviceIdentity.systemVersion,
+            deviceFamily: deviceIdentity.model
+        ))
         let model = try json(modelIdentity(context: context, result: result))
 
         let payloads: [(String, Data)] = [
@@ -263,12 +269,14 @@ enum RecognitionEvidenceExporter {
         ]
     }
 
-    @MainActor
-    private static func environmentIdentity() -> [String: Any] {
+    private static func environmentIdentity(
+        systemVersion: String,
+        deviceFamily: String
+    ) -> [String: Any] {
         [
             "platform": "iOS",
-            "operating_system_version": UIDevice.current.systemVersion,
-            "device_family": UIDevice.current.model,
+            "operating_system_version": systemVersion,
+            "device_family": deviceFamily,
             "process_physical_memory_bytes": ProcessInfo.processInfo.physicalMemory,
             "simulator": optionalJSONValue(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"])
         ]
