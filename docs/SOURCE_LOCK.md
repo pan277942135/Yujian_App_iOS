@@ -32,6 +32,10 @@ The eight Gradle modules named in the migration request were checked at the lock
 
 The source confirms 15 classes, float32 NCHW `[1,3,224,224]` input, float32 `[1,15]` logits, RGB letterbox preprocessing, 0.15 crop expansion, padding `[124,116,104]`, mean `[0.485,0.456,0.406]`, and standard deviation `[0.229,0.224,0.225]`. `Models/ASSET_PROVENANCE.md` records source paths and license state.
 
+## R1.1 source recheck (2026-12-12)
+
+`git ls-remote` rechecked both upstream `main` refs during R1.1 execution. Android remains `a0bf3eb481e988f2977f41f484a22c77470d0c0c`; backend/model factory remains `e73891d25f5dafb63fe08e2c1e2bd5a388961dc8`. This confirms the locked source revisions are unchanged; it does not provide Android device-runtime output or Android/iOS parity evidence.
+
 ## Backend audit
 
 Backend docs `PROJECT_GUIDE.md`, `CURRENT_ARCHITECTURE.md`, `MODEL_PUBLISH_RUNBOOK.md`, and the actual API routers were reviewed at the locked backend commit. The iOS client should use `GET /api/v1/fish/species` and `GET /api/v1/fish/species/{species_id}/detail` for published fish knowledge. Account login is `POST /api/v1/auth/login`. Catch photos use authenticated `POST /api/v1/catches/upload-image`, then authenticated `POST /api/v1/catches`. Catch create includes `client_record_id`, and the API provides `GET /api/v1/catches/by-client-record/{client_record_id}` for retry and readback. `GET /api/v1/catches` and `/statistics` support the archive.

@@ -29,9 +29,34 @@ struct CatchDetailView: View {
                             .font(.caption.monospaced())
                             .foregroundStyle(AppPalette.deepLake)
                     }
-                    Text("手动记录")
+                    Text(record.entrySource == "recognition_candidate"
+                         ? "设备端模型识别 · 候选验证中"
+                         : "手动记录")
                         .font(.caption)
-                        .foregroundStyle(AppPalette.warmGold)
+                        .foregroundStyle(record.entrySource == "recognition_candidate" ? AppPalette.deepLake : AppPalette.warmGold)
+                        .accessibilityIdentifier("catch-entry-source")
+                    if let predictedSpeciesName = record.predictedSpeciesName {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("模型原始预测 · \(predictedSpeciesName)")
+                                .font(.subheadline)
+                            if let predictedSpeciesKey = record.predictedSpeciesKey {
+                                Text("\(predictedSpeciesKey) · 类别索引 \(record.predictedClassIndex ?? -1)")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(AppPalette.mistBlueGray)
+                            }
+                            if let predictedConfidence = record.predictedConfidence {
+                                Text(String(format: "置信度 %.1f%%", predictedConfidence * 100))
+                                    .font(.caption)
+                                    .foregroundStyle(AppPalette.mistBlueGray)
+                            }
+                            if record.predictedSpeciesKey.map({ record.speciesKey != $0 }) == true {
+                                Text("最终鱼种由你确认 · \(record.speciesName)")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(AppPalette.deepLake)
+                            }
+                        }
+                        .accessibilityIdentifier("catch-recognition-provenance")
+                    }
                     Text(record.capturedAt.formatted(date: .long, time: .shortened))
                         .font(.subheadline)
                         .foregroundStyle(AppPalette.mistBlueGray)

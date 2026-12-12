@@ -1,0 +1,91 @@
+name: iOS fast Simulator validation
+
+on:
+  workflow_call:
+    inputs:
+      run-label:
+        type: string
+        required: false
+        default: single
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  l0-contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check changed lines
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            git diff --check "${{ github.event.pull_request.base.sha }}...${GITHUB_SHA}"
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            git diff --check "${{ github.event.before }}" "$GITHUB_SHA"
+          else
+            git diff --check HEAD^ HEAD
+          fi
+      - name: Parse workflow YAML
+        run: ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.yml").each { |path| YAML.parse_file(path) }'
+      - name: Verify model bytes and contracts
+        run: |
+          sha256sum -c Models/SHA256SUMS
+          python3 scripts/validate_model_contracts.py
+      - name: Validate Python scripts
+        run: |
+          bash -n scripts/*.sh
+          python3 -m py_compile scripts/validate_model_contracts.py scripts/validate_recognition_evidence.py scripts/onnxruntime_cache.py scripts/onnxruntime_cache_key.py
+          python3 -m unittest discover -s scripts/tests -v
+
+  l1-simulator:
+    needs: l0-contracts
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+      - name: Install CocoaPods
+        run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
+      - name: Compute ONNX Runtime cache identity
+        id: runtime-key
+        run: |
+          mkdir -p artifacts
+          python3 scripts/onnxruntime_cache_key.py "$(xcodebuild -version)" "$(xcrun --sdk iphonesimulator --show-sdk-version)" "$(xcrun --sdk iphoneos --show-sdk-version)" > artifacts/runtime-cache-key.json
+          fingerprint="$(python3 -c 'import json; print(json.load(open("artifacts/runtime-cache-key.json"))["fingerprint"])')"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore validated ONNX Runtime cache
+        id: runtime-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
+          key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-
+      - name: Verify or rebuild ONNX Runtime cache
+        run: |
+          scripts/prepare_onnxruntime_ios.sh "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0" "onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}"
+          cp "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0/.yujian-runtime-cache-manifest.json" artifacts/runtime-cache-manifest.json
+      - name: Save verified ONNX Runtime cache
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
+          key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Run app build and Simulator regression
+        run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
+      - name: Upload fast validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-fast-validation-${{ github.sha }}-${{ inputs.run-label || 'single' }}
+          path: |
+            artifacts/
+            Podfile.lock
+          if-no-files-found: warn

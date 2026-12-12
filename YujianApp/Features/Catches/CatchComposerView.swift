@@ -7,6 +7,7 @@ struct CatchComposerView: View {
     @Environment(\.modelContext) private var modelContext
 
     let photo: PhotoDraft?
+    let recognition: NativeRecognitionResult?
 
     @State private var species: [ModelSpecies] = []
     @State private var selectedSpeciesKey = ""
@@ -20,8 +21,10 @@ struct CatchComposerView: View {
     @State private var saveConfirmation: String?
     @State private var isSavingCatch = false
 
-    init(photo: PhotoDraft?) {
+    init(photo: PhotoDraft?, recognition: NativeRecognitionResult? = nil) {
         self.photo = photo
+        self.recognition = recognition
+        _selectedSpeciesKey = State(initialValue: recognition?.predictions.first?.speciesKey ?? "")
         _capturedAt = State(initialValue: photo?.capturedAt ?? .now)
     }
 
@@ -29,13 +32,42 @@ struct CatchComposerView: View {
         NavigationStack {
             Form {
                 Section("鱼种") {
+                    if let prediction = recognition?.predictions.first {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("模型预测：\(prediction.commonNameZh)")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Top 1 · \(prediction.commonNameZh)")
+                                .font(.caption)
+                                .accessibilityIdentifier("recognition-top-1")
+                            Text(String(format: "置信度 %.1f%% · 类别索引 %d", prediction.confidence * 100, prediction.classIndex))
+                                .font(.caption)
+                                .foregroundStyle(AppPalette.mistBlueGray)
+                            if let classifier = recognition?.classifierEvidence {
+                                Text("输入 \(classifier.inputTensorShape) · 输出 \(classifier.outputTensorShape) · 15 logits")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(AppPalette.mistBlueGray)
+                                    .accessibilityIdentifier("classifier-tensor-contract")
+                            }
+                            Text("照片 SHA256 · \(recognition?.timingContext.photoSHA256 ?? "")")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(AppPalette.mistBlueGray)
+                                .accessibilityIdentifier("recognition-result-photo-sha")
+                            if selectedSpeciesKey != prediction.speciesKey,
+                               let selected = species.first(where: { $0.speciesKey == selectedSpeciesKey }) {
+                                Text("你已改为：\(selected.commonNameZh)。模型预测会单独保留。")
+                                    .font(.caption)
+                                    .foregroundStyle(AppPalette.deepLake)
+                                    .accessibilityIdentifier("recognition-correction-status")
+                            }
+                        }
+                    }
                     if let speciesLoadError {
                         Text(speciesLoadError)
                             .foregroundStyle(.red)
                     } else if species.isEmpty {
                         ProgressView("正在读取鱼种目录…")
                     } else {
-                        Picker("手动选择鱼种", selection: $selectedSpeciesKey) {
+                        Picker(recognition?.predictions.first == nil ? "手动选择鱼种" : "确认或修改鱼种", selection: $selectedSpeciesKey) {
                             ForEach(species) { item in
                                 Text(item.commonNameZh).tag(item.speciesKey)
                             }
@@ -43,7 +75,9 @@ struct CatchComposerView: View {
                         .accessibilityIdentifier("catch-species-picker")
                     }
 
-                    Text("此项由你手动选择，不代表模型识别结果。")
+                    Text(recognition?.predictions.first == nil
+                         ? "此项由你手动选择，不代表模型识别结果。"
+                         : "最终鱼种按你的确认保存，模型原始预测和置信度会单独保留。")
                         .font(.caption)
                         .foregroundStyle(AppPalette.mistBlueGray)
                 }
@@ -52,12 +86,16 @@ struct CatchComposerView: View {
                     DatePicker("钓获时间", selection: $capturedAt, displayedComponents: [.date, .hourAndMinute])
                     TextField("长度（厘米，可选）", text: $lengthText)
                         .keyboardType(.decimalPad)
+                        .accessibilityIdentifier("catch-length")
                     TextField("重量（千克，可选）", text: $weightText)
                         .keyboardType(.decimalPad)
+                        .accessibilityIdentifier("catch-weight")
                     TextField("地点（可选）", text: $location)
                         .textInputAutocapitalization(.never)
+                        .accessibilityIdentifier("catch-location")
                     TextField("钓获故事（可选）", text: $story, axis: .vertical)
                         .lineLimit(3...6)
+                        .accessibilityIdentifier("catch-story")
                 }
 
                 if let photo {
@@ -90,7 +128,46 @@ struct CatchComposerView: View {
                         .accessibilityIdentifier("save-catch")
                 }
             }
-            .task { loadSpecies() }
+            .task {
+                loadSpecies()
+                if let recognition {
+                    let startedAt = RecognitionTimepoint.now
+                    await RecognitionDiagnostics.record(
+                        context: recognition.timingContext,
+                        modelVersion: recognitionModelVersion(recognition),
+                        stage: .resultFormReady,
+                        startedAt: startedAt,
+                        endedAt: RecognitionTimepoint.now
+                    )
+                    await RecognitionDiagnostics.record(
+                        context: recognition.timingContext,
+                        modelVersion: recognitionModelVersion(recognition),
+                        stage: .resultFormInteractive,
+                        startedAt: startedAt,
+                        endedAt: RecognitionTimepoint.now
+                    )
+                    await RecognitionDiagnostics.recordMemory(
+                        context: recognition.timingContext,
+                        phase: "result_form_interactive"
+                    )
+                }
+            }
+            .onChange(of: selectedSpeciesKey) { _, selectedKey in
+                guard let recognition,
+                      let prediction = recognition.predictions.first,
+                      selectedKey != prediction.speciesKey
+                else { return }
+                let changedAt = RecognitionTimepoint.now
+                Task {
+                    await RecognitionDiagnostics.record(
+                        context: recognition.timingContext,
+                        modelVersion: recognitionModelVersion(recognition),
+                        stage: .resultSpeciesCorrected,
+                        startedAt: changedAt,
+                        endedAt: RecognitionTimepoint.now
+                    )
+                }
+            }
             .alert("鱼获已保存", isPresented: confirmationAlertPresented) {
                 Button("完成") { dismiss() }
             } message: {
@@ -150,10 +227,12 @@ struct CatchComposerView: View {
         let length = lengthResult.value
         let weight = weightResult.value
 
-        let clientRecordID = UUID().uuidString.lowercased()
+        let clientRecordID = recognition?.timingContext.attemptID.uuidString.lowercased()
+            ?? UUID().uuidString.lowercased()
+        let modelVersion = recognition.map(recognitionModelVersion) ?? "MANUAL_ENTRY"
         var photoFileName: String?
         var recordWasPersisted = false
-        let timingContext = photo.map {
+        let timingContext = recognition?.timingContext ?? photo.map {
             RecognitionTimingContext(
                 sessionID: $0.id,
                 attemptID: UUID(),
@@ -161,19 +240,32 @@ struct CatchComposerView: View {
                 photoSHA256: $0.imageSHA256
             )
         }
-        let saveStartedAt = Date()
+        let saveStartedAt = RecognitionTimepoint.now
 
         do {
+            let existingRecords = try modelContext.fetch(FetchDescriptor<SavedFishCatch>())
+            guard !existingRecords.contains(where: { $0.clientRecordID == clientRecordID }) else {
+                saveConfirmation = "这次识别尝试已经保存，鱼获记录不会重复创建。"
+                return
+            }
+
             if let photo {
                 photoFileName = try CatchPhotoStorage.save(photo.data, clientRecordID: clientRecordID)
             }
 
+            let prediction = recognition?.predictions.first
             let record = SavedFishCatch(
                 clientRecordID: clientRecordID,
                 speciesKey: selectedSpecies.speciesKey,
                 speciesName: selectedSpecies.commonNameZh,
-                confidence: 0,
-                modelVersion: "MANUAL_ENTRY",
+                confidence: Double(prediction?.confidence ?? 0),
+                modelVersion: recognition.map {
+                    "\($0.detectorModelVersion)+\($0.classifierModelVersion)"
+                } ?? "MANUAL_ENTRY",
+                predictedSpeciesKey: prediction?.speciesKey,
+                predictedSpeciesName: prediction?.commonNameZh,
+                predictedConfidence: prediction.map { Double($0.confidence) },
+                predictedClassIndex: prediction?.classIndex,
                 capturedAt: capturedAt,
                 lengthCentimeters: length,
                 weightKilograms: weight,
@@ -181,7 +273,7 @@ struct CatchComposerView: View {
                 story: cleaned(story),
                 imageFileName: photoFileName,
                 imageSHA256: photo?.imageSHA256,
-                entrySource: "manual"
+                entrySource: prediction == nil ? "manual" : "recognition_candidate"
             )
 
             modelContext.insert(record)
@@ -196,20 +288,20 @@ struct CatchComposerView: View {
             if let timingContext {
                 await RecognitionDiagnostics.record(
                     context: timingContext,
-                    modelVersion: "MANUAL_ENTRY",
+                    modelVersion: modelVersion,
                     stage: .catchSave,
                     startedAt: saveStartedAt,
-                    endedAt: Date()
+                    endedAt: RecognitionTimepoint.now
                 )
             }
         } catch {
             if let timingContext {
                 await RecognitionDiagnostics.record(
                     context: timingContext,
-                    modelVersion: "MANUAL_ENTRY",
+                    modelVersion: modelVersion,
                     stage: .catchSave,
                     startedAt: saveStartedAt,
-                    endedAt: Date(),
+                    endedAt: RecognitionTimepoint.now,
                     status: .failure,
                     failureReason: .storageFailed
                 )
@@ -221,13 +313,16 @@ struct CatchComposerView: View {
             return
         }
 
-        let readbackStartedAt = Date()
+        let readbackStartedAt = RecognitionTimepoint.now
         do {
             let savedRecords = try modelContext.fetch(FetchDescriptor<SavedFishCatch>())
             guard let savedRecord = savedRecords.first(where: { $0.clientRecordID == clientRecordID }),
                   savedRecord.speciesKey == selectedSpecies.speciesKey,
                   savedRecord.speciesID == nil,
                   savedRecord.speciesName == selectedSpecies.commonNameZh,
+                  savedRecord.predictedSpeciesKey == recognition?.predictions.first?.speciesKey,
+                  savedRecord.predictedSpeciesName == recognition?.predictions.first?.commonNameZh,
+                  savedRecord.predictedClassIndex == recognition?.predictions.first?.classIndex,
                   savedRecord.imageSHA256 == photo?.imageSHA256,
                   savedRecord.capturedAt == capturedAt,
                   savedRecord.lengthCentimeters == length,
@@ -238,10 +333,10 @@ struct CatchComposerView: View {
                 if let timingContext {
                     await RecognitionDiagnostics.record(
                         context: timingContext,
-                        modelVersion: "MANUAL_ENTRY",
+                        modelVersion: modelVersion,
                         stage: .catchReadback,
                         startedAt: readbackStartedAt,
-                        endedAt: Date(),
+                        endedAt: RecognitionTimepoint.now,
                         status: .failure,
                         failureReason: .readbackMismatch
                     )
@@ -253,21 +348,52 @@ struct CatchComposerView: View {
             if let timingContext {
                 await RecognitionDiagnostics.record(
                     context: timingContext,
-                    modelVersion: "MANUAL_ENTRY",
+                    modelVersion: modelVersion,
                     stage: .catchReadback,
                     startedAt: readbackStartedAt,
-                    endedAt: Date()
+                    endedAt: RecognitionTimepoint.now
                 )
+                if let recognition {
+                    RecognitionDiagnostics.recordCatchReadback(
+                        context: timingContext,
+                        savedSpeciesKey: savedRecord.speciesKey,
+                        savedSpeciesName: savedRecord.speciesName,
+                        predictedSpeciesKey: savedRecord.predictedSpeciesKey,
+                        predictedSpeciesName: savedRecord.predictedSpeciesName,
+                        predictedConfidence: savedRecord.predictedConfidence,
+                        predictedClassIndex: savedRecord.predictedClassIndex,
+                        capturedAt: savedRecord.capturedAt,
+                        lengthCentimeters: savedRecord.lengthCentimeters,
+                        weightKilograms: savedRecord.weightKilograms,
+                        hasLocation: savedRecord.location != nil,
+                        hasStory: savedRecord.story != nil,
+                        storedPhotoSHA256: savedRecord.imageSHA256
+                    )
+                    await RecognitionDiagnostics.recordMemory(
+                        context: recognition.timingContext,
+                        phase: "catch_readback_confirmed"
+                    )
+                }
             }
             saveConfirmation = "已保存到本机，并完成鱼种、时间和照片标识回读。"
+            if let timingContext {
+                let completedAt = RecognitionTimepoint.now
+                await RecognitionDiagnostics.record(
+                    context: timingContext,
+                    modelVersion: modelVersion,
+                    stage: .attemptComplete,
+                    startedAt: completedAt,
+                    endedAt: RecognitionTimepoint.now
+                )
+            }
         } catch {
             if let timingContext {
                 await RecognitionDiagnostics.record(
                     context: timingContext,
-                    modelVersion: "MANUAL_ENTRY",
+                    modelVersion: modelVersion,
                     stage: .catchReadback,
                     startedAt: readbackStartedAt,
-                    endedAt: Date(),
+                    endedAt: RecognitionTimepoint.now,
                     status: .failure,
                     failureReason: .readbackMismatch
                 )
@@ -289,5 +415,9 @@ struct CatchComposerView: View {
     private func cleaned(_ text: String) -> String? {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : value
+    }
+
+    private func recognitionModelVersion(_ result: NativeRecognitionResult) -> String {
+        "\(result.detectorModelVersion)+\(result.classifierModelVersion)"
     }
 }

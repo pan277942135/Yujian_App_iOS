@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 final class LaunchFlowTests: XCTestCase {
@@ -43,5 +44,141 @@ final class LaunchFlowTests: XCTestCase {
         app.tabBars.buttons["鱼获"].tap()
 
         XCTAssertTrue(app.staticTexts["鳙鱼"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testLicensedPhotoRunsRecognitionAndPersistsConfirmedCatch() throws {
+        guard let photoURL = Bundle(for: LaunchFlowTests.self)
+            .url(forResource: "yellow_catfish_cc_by_3_0", withExtension: "jpg")
+        else {
+            XCTFail("The licensed smoke photo is missing from the UI test bundle.")
+            return
+        }
+        let photoData = try Data(contentsOf: photoURL)
+        let photoSHA256 = SHA256.hash(data: photoData).map { String(format: "%02x", $0) }.joined()
+        let storyToken = "R11-SMOKE-\(UUID().uuidString.prefix(8))"
+
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--recognition-candidate-admission",
+            "--recognition-test-fixture",
+            "--recognition-test-export-evidence"
+        ]
+        app.launchEnvironment["YUJIAN_TEST_IMAGE_BASE64"] = photoData.base64EncodedString()
+        app.launch()
+
+        let recognitionTab = app.tabBars.buttons["识鱼"]
+        XCTAssertTrue(recognitionTab.waitForExistence(timeout: 10))
+        recognitionTab.tap()
+
+        let predictionLabel = app.staticTexts
+            .containing(NSPredicate(format: "label BEGINSWITH %@", "模型预测："))
+            .firstMatch
+        XCTAssertTrue(predictionLabel.waitForExistence(timeout: 180), "The App did not finish real model inference or open the Result form.")
+        XCTAssertTrue(app.staticTexts["classifier-tensor-contract"].exists)
+        XCTAssertTrue(app.staticTexts["recognition-result-photo-sha"].label.contains(String(photoSHA256.prefix(12))))
+        XCTAssertTrue(app.staticTexts["recognition-top-1"].exists)
+        addScreenshot("actual-model-result", from: app)
+
+        let saveButton = app.buttons["save-catch"]
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 30), "The recognized Result form did not open automatically.")
+        XCTAssertTrue(predictionLabel.exists)
+        let predictedSpeciesName = predictionLabel.label.replacingOccurrences(of: "模型预测：", with: "")
+        let alternateSpecies = [
+            "鳙鱼", "青鱼", "鳊鱼 / 武昌鱼", "鲶鱼", "鲤鱼", "鲫鱼", "草鱼", "加州鲈",
+            "鳜鱼", "白条", "白鲢", "黑鱼", "罗非鱼", "翘嘴鲌", "黄骨鱼"
+        ].first { $0 != predictedSpeciesName }
+        XCTAssertNotNil(alternateSpecies)
+
+        let speciesPicker = app.descendants(matching: .any)
+            .matching(identifier: "catch-species-picker")
+            .firstMatch
+        XCTAssertTrue(speciesPicker.waitForExistence(timeout: 10))
+        speciesPicker.tap()
+        let alternateOption = app.buttons[alternateSpecies!]
+        XCTAssertTrue(alternateOption.waitForExistence(timeout: 10), "The species correction option was not available.")
+        alternateOption.tap()
+        XCTAssertTrue(app.staticTexts["recognition-correction-status"].waitForExistence(timeout: 5))
+        addScreenshot("editable-recognition-result-form", from: app)
+
+        let lengthField = app.textFields["catch-length"]
+        XCTAssertTrue(lengthField.waitForExistence(timeout: 5))
+        lengthField.tap()
+        lengthField.typeText("34.5")
+        let weightField = app.textFields["catch-weight"]
+        weightField.tap()
+        weightField.typeText("2.1")
+        let locationField = app.textFields["catch-location"]
+        locationField.tap()
+        locationField.typeText("巢湖")
+        let storyField = app.descendants(matching: .any)
+            .matching(identifier: "catch-story")
+            .firstMatch
+        storyField.tap()
+        storyField.typeText(storyToken)
+
+        XCTAssertTrue(saveButton.isHittable)
+        saveButton.tap()
+        let saveAlert = app.alerts["鱼获已保存"]
+        XCTAssertTrue(saveAlert.waitForExistence(timeout: 20))
+        XCTAssertTrue(saveAlert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "回读")).firstMatch.exists)
+        saveAlert.buttons["完成"].tap()
+
+        app.buttons["open-recognition-result-form"].tap()
+        let duplicateSaveButton = app.buttons["save-catch"]
+        XCTAssertTrue(duplicateSaveButton.waitForExistence(timeout: 10))
+        duplicateSaveButton.tap()
+        let duplicateAlert = app.alerts["鱼获已保存"]
+        XCTAssertTrue(duplicateAlert.waitForExistence(timeout: 10))
+        XCTAssertTrue(duplicateAlert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "不会重复创建")).firstMatch.exists)
+        duplicateAlert.buttons["完成"].tap()
+
+        app.tabBars.buttons["鱼获"].tap()
+        let searchField = app.searchFields.firstMatch
+        if searchField.waitForExistence(timeout: 3) {
+            searchField.tap()
+            searchField.typeText(storyToken)
+        }
+        let confirmedCatch = app.staticTexts[alternateSpecies!].firstMatch
+        XCTAssertTrue(confirmedCatch.waitForExistence(timeout: 10), "The saved candidate was not present in the catch archive.")
+        confirmedCatch.tap()
+
+        let catchProvenance = app.staticTexts["catch-entry-source"]
+        XCTAssertTrue(catchProvenance.waitForExistence(timeout: 5))
+        XCTAssertTrue(catchProvenance.label.contains("候选验证中"))
+        XCTAssertTrue(app.staticTexts[storyToken].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", predictedSpeciesName)).firstMatch.exists)
+        addScreenshot("saved-recognition-catch-detail", from: app)
+
+        app.navigationBars.buttons.firstMatch.tap()
+        app.tabBars.buttons["识鱼"].tap()
+        let exportButton = app.buttons["export-recognition-evidence"]
+        XCTAssertTrue(exportButton.waitForExistence(timeout: 10), "Evidence export is unavailable for the completed attempt.")
+        exportButton.tap()
+        XCTAssertTrue(app.staticTexts["evidence-export-status"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["evidence-export-status"].label.contains("Evidence ZIP 已写入测试验证目录"))
+
+        app.terminate()
+        app.launchArguments = []
+        app.launchEnvironment = [:]
+        app.launch()
+        app.tabBars.buttons["鱼获"].tap()
+        let relaunchedSearchField = app.searchFields.firstMatch
+        if relaunchedSearchField.waitForExistence(timeout: 3) {
+            relaunchedSearchField.tap()
+            relaunchedSearchField.typeText(storyToken)
+        }
+        XCTAssertTrue(app.staticTexts[alternateSpecies!].waitForExistence(timeout: 10))
+        app.staticTexts[alternateSpecies!].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts[storyToken].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", predictedSpeciesName)).firstMatch.exists)
+    }
+
+    @MainActor
+    private func addScreenshot(_ name: String, from app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }

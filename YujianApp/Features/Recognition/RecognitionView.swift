@@ -13,12 +13,20 @@ struct RecognitionView: View {
     @State private var showCatchForm = false
     @State private var errorMessage: String?
     @State private var runtimeErrorMessage: String?
-    @State private var isRunningModelPreview = false
-    @State private var modelPreview: NativeRecognitionPreviewResult?
+    @State private var isRunningRecognition = false
+    @State private var recognitionResult: NativeRecognitionResult?
     @State private var recognitionRuntime: NativeFishRecognitionRuntime?
-    @State private var activePreviewAttemptID: UUID?
-    @State private var previewTask: Task<Void, Never>?
-    @State private var recordedPreviewFrames: Set<UUID> = []
+    @State private var activeRecognitionAttemptID: UUID?
+    @State private var recognitionTask: Task<Void, Never>?
+    @State private var recordedResultAppearances: Set<UUID> = []
+    @State private var didLoadUITestFixture = false
+    @State private var lastEvidenceContext: RecognitionTimingContext?
+    @State private var lastFailureCode: String?
+    @State private var isPreparingEvidence = false
+    @State private var showEvidenceExporter = false
+    @State private var evidenceDocument = RecognitionEvidenceDocument(data: Data())
+    @State private var evidenceFilename = "recognition-evidence.zip"
+    @State private var evidenceExportMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -64,30 +72,50 @@ struct RecognitionView: View {
                             .frame(maxWidth: .infinity)
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("正式识别尚未开放")
-                            .font(.headline)
-                            .foregroundStyle(AppPalette.deepLake)
-                        Text("目前可以手动选择鱼种并保存鱼获。开发构建中的模型联调输出仍等待来源对照。")
-                            .font(.subheadline)
-                            .foregroundStyle(AppPalette.mistBlueGray)
+                    if RecognitionAdmission.isEnabled {
+                        if isRunningRecognition {
+                            ProgressView("正在运行本地识别…")
+                                .frame(maxWidth: .infinity)
+                                .accessibilityIdentifier("recognition-running")
+                        }
+                        if let recognitionResult {
+                            recognitionResultCard(recognitionResult)
+                        }
+                        if lastEvidenceContext != nil {
+                            Button {
+                                Task { await prepareEvidenceExport() }
+                            } label: {
+                                if isPreparingEvidence {
+                                    ProgressView("正在整理本次识别证据…")
+                                        .frame(maxWidth: .infinity)
+                                } else {
+                                    Label("导出诊断 Evidence ZIP", systemImage: "doc.zipper")
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(isPreparingEvidence)
+                            .accessibilityIdentifier("export-recognition-evidence")
+                            if let evidenceExportMessage {
+                                Text(evidenceExportMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(AppPalette.deepLake)
+                                    .accessibilityIdentifier("evidence-export-status")
+                            }
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("自动识别等待验证")
+                                .font(.headline)
+                                .foregroundStyle(AppPalette.deepLake)
+                            Text("模型推理候选功能尚未通过 Android/iOS 一致性验收。当前可以手动选择鱼种并保存鱼获。")
+                                .font(.subheadline)
+                                .foregroundStyle(AppPalette.mistBlueGray)
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 18))
                     }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 18))
-
-                    #if DEBUG
-                    if let selectedPhoto {
-                        modelPreviewControls(for: selectedPhoto)
-                    }
-                    if isRunningModelPreview {
-                        ProgressView("正在运行本地模型…")
-                            .frame(maxWidth: .infinity)
-                    }
-                    if let modelPreview {
-                        modelPreviewCard(modelPreview)
-                    }
-                    #endif
 
                     if selectedPhoto != nil {
                         Button {
@@ -108,8 +136,8 @@ struct RecognitionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: selectedItem) { _, item in
                 guard let item else { return }
-                cancelModelPreview()
-                let startedAt = Date()
+                cancelRecognition()
+                let startedAt = RecognitionTimepoint.now
                 let loadAttemptID = UUID()
                 photoLoadAttemptID = loadAttemptID
                 Task { await loadPhoto(from: item, loadAttemptID: loadAttemptID, startedAt: startedAt) }
@@ -118,7 +146,7 @@ struct RecognitionView: View {
                 CameraImagePicker(
                     isPresented: $showCamera,
                     onImagePicked: { data in
-                        acceptPhoto(data, pickerStartedAt: Date())
+                        acceptPhoto(data, pickerStartedAt: RecognitionTimepoint.now)
                     },
                     onFailure: { errorMessage = $0 }
                 )
@@ -126,7 +154,12 @@ struct RecognitionView: View {
             }
             .sheet(isPresented: $showCatchForm) {
                 if let selectedPhoto {
-                    CatchComposerView(photo: selectedPhoto)
+                    CatchComposerView(
+                        photo: selectedPhoto,
+                        recognition: RecognitionAdmission.isEnabled && recognitionResult?.predictions.isEmpty == false
+                            ? recognitionResult
+                            : nil
+                    )
                 }
             }
             .alert("相机不可用", isPresented: $showCameraUnavailable) {
@@ -139,14 +172,26 @@ struct RecognitionView: View {
             } message: {
                 Text(errorMessage ?? "请重试。")
             }
-            #if DEBUG
             .alert("模型联调失败", isPresented: runtimeErrorAlertPresented) {
                 Button("知道了", role: .cancel) { runtimeErrorMessage = nil }
             } message: {
                 Text(runtimeErrorMessage ?? "请重试。")
             }
-            #endif
-            .onDisappear(perform: cancelModelPreview)
+            .fileExporter(
+                isPresented: $showEvidenceExporter,
+                document: evidenceDocument,
+                contentType: .zip,
+                defaultFilename: evidenceFilename
+            ) { result in
+                switch result {
+                case let .success(url):
+                    evidenceExportMessage = "已导出本次识别的 Evidence：\(url.lastPathComponent)"
+                case .failure:
+                    evidenceExportMessage = "Evidence 导出未完成。请重试并选择一个可写入的位置。"
+                }
+            }
+            .onDisappear(perform: cancelRecognition)
+            .onAppear(perform: loadUITestFixtureIfRequested)
         }
     }
 
@@ -180,7 +225,7 @@ struct RecognitionView: View {
     }
 
     @MainActor
-    private func loadPhoto(from item: PhotosPickerItem, loadAttemptID: UUID, startedAt: Date) async {
+    private func loadPhoto(from item: PhotosPickerItem, loadAttemptID: UUID, startedAt: RecognitionTimepoint) async {
         isLoadingPhoto = true
         defer {
             if photoLoadAttemptID == loadAttemptID {
@@ -202,8 +247,8 @@ struct RecognitionView: View {
         }
     }
 
-    private func acceptPhoto(_ data: Data, pickerStartedAt: Date = Date()) {
-        cancelModelPreview()
+    private func acceptPhoto(_ data: Data, pickerStartedAt: RecognitionTimepoint = .now) {
+        cancelRecognition()
         let preparationAttemptID = UUID()
         photoLoadAttemptID = preparationAttemptID
         isLoadingPhoto = true
@@ -212,17 +257,31 @@ struct RecognitionView: View {
                 PhotoDraft(data: data)
             }.value
             guard photoLoadAttemptID == preparationAttemptID else { return }
-            let preparedAt = Date()
+            let preparedAt = RecognitionTimepoint.now
             selectedPhoto = photo
             photoLoadAttemptID = nil
             isLoadingPhoto = false
-            modelPreview = nil
+            recognitionResult = nil
             runtimeErrorMessage = nil
+            lastEvidenceContext = nil
+            lastFailureCode = nil
+            let recognitionAttemptID = RecognitionAdmission.isEnabled ? UUID() : photo.id
             let context = RecognitionTimingContext(
                 sessionID: photo.id,
-                attemptID: photo.id,
+                attemptID: recognitionAttemptID,
                 imageID: photo.id.uuidString,
-                photoSHA256: photo.imageSHA256
+                photoSHA256: photo.imageSHA256,
+                detectorModelVersion: RecognitionAdmission.isEnabled ? "DET_FISH_v0.3" : nil,
+                detectorModelSHA256: RecognitionAdmission.isEnabled
+                    ? "98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1"
+                    : nil,
+                classifierModelVersion: RecognitionAdmission.isEnabled ? "MODEL_CROP_M1_v0.2" : nil,
+                classifierModelSHA256: RecognitionAdmission.isEnabled
+                    ? "29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18"
+                    : nil,
+                runtimeVersion: RecognitionAdmission.isEnabled
+                    ? "onnxruntime_objc 1.29.0; TensorFlowLiteSwift 2.17.0"
+                    : nil
             )
             await RecognitionDiagnostics.record(
                 context: context,
@@ -231,43 +290,45 @@ struct RecognitionView: View {
                 startedAt: pickerStartedAt,
                 endedAt: preparedAt
             )
-        }
-    }
-
-    private func cancelModelPreview() {
-        previewTask?.cancel()
-        previewTask = nil
-        activePreviewAttemptID = nil
-        isRunningModelPreview = false
-    }
-
-    #if DEBUG
-    private func modelPreviewControls(for photo: PhotoDraft) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("开发模型联调")
-                .font(.headline)
-                .foregroundStyle(AppPalette.deepLake)
-            Text("实验输出尚未完成 Android 张量对照和 iPhone 验收，不会作为正式识别结果或写入鱼获。")
-                .font(.subheadline)
-                .foregroundStyle(AppPalette.mistBlueGray)
-            Button {
-                startModelPreview(for: photo)
-            } label: {
-                Label("运行本地检测与分类模型", systemImage: "cpu")
-                    .frame(maxWidth: .infinity)
+            await RecognitionDiagnostics.record(
+                context: context,
+                modelVersion: "IMAGE_INGESTION",
+                stage: .photoReady,
+                startedAt: pickerStartedAt,
+                endedAt: preparedAt
+            )
+            await RecognitionDiagnostics.recordMemory(context: context, phase: "photo_ready")
+            if RecognitionAdmission.isEnabled {
+                startRecognition(for: photo, attemptID: recognitionAttemptID)
             }
-            .buttonStyle(.bordered)
-            .disabled(isRunningModelPreview)
-            .accessibilityIdentifier("run-model-preview")
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private func modelPreviewCard(_ result: NativeRecognitionPreviewResult) -> some View {
+    private func cancelRecognition() {
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        activeRecognitionAttemptID = nil
+        isRunningRecognition = false
+    }
+
+    private func loadUITestFixtureIfRequested() {
+        guard !didLoadUITestFixture,
+              ProcessInfo.processInfo.arguments.contains("--recognition-test-fixture")
+        else { return }
+        didLoadUITestFixture = true
+        guard let encoded = ProcessInfo.processInfo.environment["YUJIAN_TEST_IMAGE_BASE64"],
+              let data = Data(base64Encoded: encoded),
+              !data.isEmpty
+        else {
+            errorMessage = "测试照片未能加载。"
+            return
+        }
+        acceptPhoto(data)
+    }
+
+    private func recognitionResultCard(_ result: NativeRecognitionResult) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("实验输出 · 不可作为正式识别")
+            Text("本地模型候选结果 · 一致性验证中")
                 .font(.headline)
                 .foregroundStyle(AppPalette.deepLake)
             Text("检测状态：\(recognitionStatusText(result.assessment.status))")
@@ -281,9 +342,9 @@ struct RecognitionView: View {
                     .font(.subheadline)
                     .foregroundStyle(AppPalette.mistBlueGray)
             } else {
-                ForEach(result.predictions) { prediction in
+                ForEach(Array(result.predictions.enumerated()), id: \.element.classIndex) { rank, prediction in
                     HStack {
-                        Text("Top \(prediction.classIndex + 1) · \(prediction.commonNameZh)")
+                        Text("Top \(rank + 1) · \(prediction.commonNameZh)")
                         Spacer()
                         Text(String(format: "%.1f%%", prediction.confidence * 100))
                             .monospacedDigit()
@@ -294,20 +355,41 @@ struct RecognitionView: View {
             Text("检测器 \(result.detectorModelVersion) · 分类器 \(result.classifierModelVersion)")
                 .font(.caption)
                 .foregroundStyle(AppPalette.mistBlueGray)
+            Text("照片 SHA256 · \(result.timingContext.photoSHA256)")
+                .font(.caption2.monospaced())
+                .foregroundStyle(AppPalette.mistBlueGray)
+                .accessibilityIdentifier("recognition-result-photo-sha")
+            if let classifier = result.classifierEvidence {
+                Text("输入 \(classifier.inputTensorShape) · 输出 \(classifier.outputTensorShape) · 15 logits")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(AppPalette.mistBlueGray)
+                    .accessibilityIdentifier("classifier-tensor-contract")
+            }
+            if result.predictions.first != nil {
+                Button {
+                    showCatchForm = true
+                } label: {
+                    Label("确认鱼种并填写鱼获", systemImage: "square.and.pencil")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AppPalette.deepLake)
+                .accessibilityIdentifier("open-recognition-result-form")
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white, in: RoundedRectangle(cornerRadius: 18))
-        .accessibilityIdentifier("model-preview-result")
+        .accessibilityIdentifier("recognition-result")
         .onAppear {
-            guard recordedPreviewFrames.insert(result.timingContext.attemptID).inserted else { return }
+            guard recordedResultAppearances.insert(result.timingContext.attemptID).inserted else { return }
             Task {
                 await RecognitionDiagnostics.record(
                     context: result.timingContext,
                     modelVersion: "\(result.detectorModelVersion)+\(result.classifierModelVersion)",
-                    stage: .resultFirstFrame,
+                    stage: .resultViewAppear,
                     startedAt: result.completedAt,
-                    endedAt: Date()
+                    endedAt: RecognitionTimepoint.now
                 )
             }
         }
@@ -320,36 +402,80 @@ struct RecognitionView: View {
         )
     }
 
-    private func startModelPreview(for photo: PhotoDraft) {
-        cancelModelPreview()
-        let attemptID = UUID()
-        activePreviewAttemptID = attemptID
-        previewTask = Task { await runModelPreview(for: photo, attemptID: attemptID) }
+    @MainActor
+    private func prepareEvidenceExport() async {
+        guard let context = lastEvidenceContext, !isPreparingEvidence else { return }
+        isPreparingEvidence = true
+        evidenceExportMessage = nil
+        defer { isPreparingEvidence = false }
+        do {
+            let export = try await RecognitionEvidenceExporter.build(
+                context: context,
+                result: recognitionResult,
+                failureCode: lastFailureCode
+            )
+            evidenceDocument = export.document
+            evidenceFilename = export.filename
+            if ProcessInfo.processInfo.arguments.contains("--recognition-test-export-evidence") {
+                _ = try RecognitionEvidenceExporter.persistForUITest(
+                    export.document,
+                    filename: export.filename
+                )
+                evidenceExportMessage = "Evidence ZIP 已写入测试验证目录。"
+            } else {
+                showEvidenceExporter = true
+            }
+        } catch {
+            evidenceExportMessage = "当前识别尝试的诊断记录不完整，暂时无法导出。"
+        }
     }
 
-    private func runModelPreview(for photo: PhotoDraft, attemptID: UUID) async {
-        guard activePreviewAttemptID == attemptID else { return }
-        isRunningModelPreview = true
-        modelPreview = nil
+    private func startRecognition(for photo: PhotoDraft, attemptID: UUID) {
+        cancelRecognition()
+        activeRecognitionAttemptID = attemptID
+        recognitionTask = Task { await runRecognition(for: photo, attemptID: attemptID) }
+    }
+
+    private func runRecognition(for photo: PhotoDraft, attemptID: UUID) async {
+        guard activeRecognitionAttemptID == attemptID else { return }
+        isRunningRecognition = true
+        recognitionResult = nil
         let timingContext = RecognitionTimingContext(
             sessionID: photo.id,
             attemptID: attemptID,
             imageID: photo.id.uuidString,
-            photoSHA256: photo.imageSHA256
+            photoSHA256: photo.imageSHA256,
+            detectorModelVersion: "DET_FISH_v0.3",
+            detectorModelSHA256: "98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1",
+            classifierModelVersion: "MODEL_CROP_M1_v0.2",
+            classifierModelSHA256: "29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18",
+            runtimeVersion: "onnxruntime_objc 1.29.0; TensorFlowLiteSwift 2.17.0"
         )
+        let attemptStartedAt = RecognitionTimepoint.now
+        lastEvidenceContext = timingContext
+        lastFailureCode = nil
+        await RecognitionDiagnostics.recordMemory(context: timingContext, phase: "attempt_start")
         defer {
-            if activePreviewAttemptID == attemptID {
-                isRunningModelPreview = false
-                previewTask = nil
-                activePreviewAttemptID = nil
+            if activeRecognitionAttemptID == attemptID {
+                isRunningRecognition = false
+                recognitionTask = nil
+                activeRecognitionAttemptID = nil
             }
         }
         do {
+            await RecognitionDiagnostics.record(
+                context: timingContext,
+                modelVersion: "NATIVE_PIPELINE",
+                stage: .recognitionAttemptStart,
+                startedAt: attemptStartedAt,
+                endedAt: RecognitionTimepoint.now
+            )
             if recognitionRuntime == nil {
                 recognitionRuntime = try await Task.detached(priority: .userInitiated) {
                     try NativeFishRecognitionRuntime()
                 }.value
             }
+            await RecognitionDiagnostics.recordMemory(context: timingContext, phase: "runtime_initialized")
             try Task.checkCancellation()
             let input = RecognitionPhoto(
                 bytes: photo.data,
@@ -364,33 +490,67 @@ struct RecognitionView: View {
             guard let recognitionRuntime else { return }
             let result = try await recognitionRuntime.recognize(attempt: attempt)
             guard !Task.isCancelled,
-                  activePreviewAttemptID == attemptID,
+                  activeRecognitionAttemptID == attemptID,
                   selectedPhoto?.id == photo.id
             else {
+                lastFailureCode = "USER_CANCELLED"
                 await RecognitionDiagnostics.record(
                     context: timingContext,
                     modelVersion: "NATIVE_PIPELINE",
-                    stage: .resultFirstFrame,
-                    startedAt: result.completedAt,
-                    endedAt: Date(),
+                    stage: .attemptCancelled,
+                    startedAt: attemptStartedAt,
+                    endedAt: RecognitionTimepoint.now,
                     status: .cancelled,
                     failureReason: .userCancelled
                 )
                 return
             }
-            modelPreview = result
+            recognitionResult = result
+            lastEvidenceContext = result.timingContext
+            await RecognitionDiagnostics.record(
+                context: result.timingContext,
+                modelVersion: "NATIVE_PIPELINE",
+                stage: .resultDataReady,
+                startedAt: result.completedAt,
+                endedAt: RecognitionTimepoint.now
+            )
+            await RecognitionDiagnostics.recordMemory(context: result.timingContext, phase: "result_data_ready")
+            let attemptEndedAt = RecognitionTimepoint.now
+            await RecognitionDiagnostics.record(
+                context: result.timingContext,
+                modelVersion: "NATIVE_PIPELINE",
+                stage: .attemptComplete,
+                startedAt: attemptStartedAt,
+                endedAt: attemptEndedAt
+            )
+            if !result.predictions.isEmpty {
+                showCatchForm = true
+            }
         } catch {
             if Task.isCancelled || error is CancellationError {
+                lastFailureCode = "USER_CANCELLED"
                 await RecognitionDiagnostics.record(
                     context: timingContext,
                     modelVersion: "NATIVE_PIPELINE",
-                    stage: .resultFirstFrame,
-                    startedAt: Date(),
-                    endedAt: Date(),
+                    stage: .attemptCancelled,
+                    startedAt: attemptStartedAt,
+                    endedAt: RecognitionTimepoint.now,
                     status: .cancelled,
                     failureReason: .userCancelled
                 )
-            } else if activePreviewAttemptID == attemptID, selectedPhoto?.id == photo.id {
+            } else if activeRecognitionAttemptID == attemptID, selectedPhoto?.id == photo.id {
+                let failedAt = RecognitionTimepoint.now
+                lastFailureCode = "INFERENCE_FAILED"
+                await RecognitionDiagnostics.record(
+                    context: timingContext,
+                    modelVersion: "NATIVE_PIPELINE",
+                    stage: .attemptFailed,
+                    startedAt: attemptStartedAt,
+                    endedAt: failedAt,
+                    status: .failure,
+                    failureReason: .inferenceFailed
+                )
+                await RecognitionDiagnostics.recordMemory(context: timingContext, phase: "attempt_failed")
                 runtimeErrorMessage = error.localizedDescription
             }
         }
@@ -406,7 +566,6 @@ struct RecognitionView: View {
         case .fishTooSmall: return "鱼体占画面过小"
         }
     }
-    #endif
 }
 
 private enum PhotoLoadError: Error {

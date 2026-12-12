@@ -22,6 +22,10 @@
 	<string>渔见 AI 使用相机拍摄鱼获照片，供识鱼和记录鱼获。</string>
 	<key>YUJIAN_FISH_KNOWLEDGE_BASE_URL</key>
 	<string>https://81.71.1.11</string>
+	<key>YUJIAN_RECOGNITION_CANDIDATE_ADMISSION</key>
+	<false/>
+	<key>YUJIAN_SOURCE_SHA</key>
+	<string>$(YUJIAN_SOURCE_SHA)</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

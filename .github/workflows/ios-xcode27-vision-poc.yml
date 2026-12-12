@@ -1,0 +1,79 @@
+name: iOS Xcode 27 Vision SDK admission
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "YujianApp/**"
+      - "Packages/**"
+      - "Models/**"
+      - "project.yml"
+      - "Podfile"
+      - "scripts/**"
+      - ".github/workflows/ios-xcode27-vision-poc.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  xcode27-simulator:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record and require Xcode 27 SDK
+        run: |
+          mkdir -p artifacts
+          sw_vers | tee artifacts/macos-version.txt
+          uname -m | tee artifacts/runner-architecture.txt
+          xcode-select -p | tee artifacts/xcode-select-path.txt
+          xcodebuild -version | tee artifacts/xcode-version.txt
+          swift --version | tee artifacts/swift-version.txt
+          xcodebuild -showsdks | tee artifacts/xcode-sdks.txt
+          xcrun --sdk iphoneos --show-sdk-version | tee artifacts/iphoneos-sdk-version.txt
+          xcrun --sdk iphonesimulator --show-sdk-version | tee artifacts/iphonesimulator-sdk-version.txt
+          xcrun simctl list runtimes --json > artifacts/simulator-runtimes.json
+          xcrun simctl list devices available --json > artifacts/simulator-devices.json
+          grep -q '^Xcode 27\.' artifacts/xcode-version.txt
+          grep -q '^27\.' artifacts/iphoneos-sdk-version.txt
+          grep -q '^27\.' artifacts/iphonesimulator-sdk-version.txt
+          grep -Eq 'Swift version 6\.[2-9]' artifacts/swift-version.txt
+      - name: Install XcodeGen
+        run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+      - name: Install CocoaPods
+        run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
+      - name: Compute ONNX Runtime cache identity
+        id: runtime-key
+        run: |
+          python3 scripts/onnxruntime_cache_key.py "$(xcodebuild -version)" "$(xcrun --sdk iphonesimulator --show-sdk-version)" "$(xcrun --sdk iphoneos --show-sdk-version)" > artifacts/runtime-cache-key.json
+          fingerprint="$(python3 -c 'import json; print(json.load(open("artifacts/runtime-cache-key.json"))["fingerprint"])')"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore validated ONNX Runtime cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
+          key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-
+      - name: Verify or build ONNX Runtime for this Xcode and SDK
+        run: |
+          scripts/prepare_onnxruntime_ios.sh "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0" "onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}"
+          cp "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0/.yujian-runtime-cache-manifest.json" artifacts/runtime-cache-manifest.json
+      - name: Save verified ONNX Runtime cache
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
+          key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Compile Vision SeedBox API and run Simulator regression
+        run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
+      - name: Upload Xcode 27 admission evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcode27-vision-poc-${{ github.sha }}
+          path: |
+            artifacts/
+            Podfile.lock
+          if-no-files-found: warn

@@ -60,20 +60,38 @@ public protocol FishSegmenterProtocol: Sendable {
 
 public enum RecognitionStage: String, Codable, Sendable {
     case imagePicker = "IMAGE_PICKER"
+    case photoReady = "PHOTO_READY"
     case imageDecode = "IMAGE_DECODE"
     case exifNormalize = "EXIF_NORMALIZE"
     case detectorPreprocess = "DETECTOR_PREPROCESS"
     case detectorInference = "DETECTOR_INFERENCE"
+    case detectorOrientationRetry = "DETECTOR_ORIENTATION_RETRY"
+    case detectorOutputReady = "DETECTOR_OUTPUT_READY"
     case bboxSelection = "BBOX_SELECTION"
+    case classifierCropReady = "CLASSIFIER_CROP_READY"
     case classifierPreprocess = "CLASSIFIER_PREPROCESS"
     case classifierInference = "CLASSIFIER_INFERENCE"
+    case classifierOutputReady = "CLASSIFIER_OUTPUT_READY"
+    case visionAssetStatus = "VISION_ASSET_STATUS"
     case visionSegmentation = "VISION_SEGMENTATION"
+    case visionQualityLevel = "VISION_QUALITY_LEVEL"
+    case maskOutputReady = "MASK_OUTPUT_READY"
     case maskRestore = "MASK_RESTORE"
     case maskQualityGate = "MASK_QUALITY_GATE"
     case fishPathBuild = "FISHPATH_BUILD"
     case fishPathRender = "FISHPATH_RENDER"
     case resultFirstFrame = "RESULT_FIRST_FRAME"
+    case resultFramePresented = "RESULT_FRAME_PRESENTED"
+    case resultDataReady = "RESULT_DATA_READY"
+    case resultViewAppear = "RESULT_VIEW_APPEAR"
     case resultFormReady = "RESULT_FORM_READY"
+    case resultFormInteractive = "RESULT_FORM_INTERACTIVE"
+    case memorySample = "MEMORY_SAMPLE"
+    case attemptCancelled = "ATTEMPT_CANCELLED"
+    case attemptFailed = "ATTEMPT_FAILED"
+    case recognitionAttemptStart = "RECOGNITION_ATTEMPT_START"
+    case resultSpeciesCorrected = "RESULT_SPECIES_CORRECTED"
+    case attemptComplete = "ATTEMPT_COMPLETE"
     case catchSave = "CATCH_SAVE"
     case catchReadback = "CATCH_READBACK"
 }
@@ -104,6 +122,12 @@ public struct RecognitionTimingRecord: Codable, Equatable, Sendable {
     public let imageID: String
     public let photoSHA256: String
     public let modelVersion: String
+    public let sourceSHA: String?
+    public let detectorModelVersion: String?
+    public let detectorModelSHA256: String?
+    public let classifierModelVersion: String?
+    public let classifierModelSHA256: String?
+    public let runtimeVersion: String?
     public let stage: RecognitionStage
     public let startTime: Date
     public let endTime: Date
@@ -121,7 +145,14 @@ public struct RecognitionTimingRecord: Codable, Equatable, Sendable {
         startTime: Date,
         endTime: Date,
         status: RecognitionTimingStatus,
-        failureReason: RecognitionFailureReason? = nil
+        failureReason: RecognitionFailureReason? = nil,
+        durationMilliseconds: Double? = nil,
+        sourceSHA: String? = nil,
+        detectorModelVersion: String? = nil,
+        detectorModelSHA256: String? = nil,
+        classifierModelVersion: String? = nil,
+        classifierModelSHA256: String? = nil,
+        runtimeVersion: String? = nil
     ) throws {
         guard !imageID.isEmpty, !modelVersion.isEmpty else {
             throw ValidationError.missingIdentity
@@ -132,10 +163,21 @@ public struct RecognitionTimingRecord: Codable, Equatable, Sendable {
             throw ValidationError.invalidPhotoHash
         }
         guard startTime.timeIntervalSince1970.isFinite,
-              endTime.timeIntervalSince1970.isFinite,
-              endTime >= startTime
+              endTime.timeIntervalSince1970.isFinite
         else {
             throw ValidationError.invalidTimeRange
+        }
+        let duration: Double
+        if let durationMilliseconds {
+            guard durationMilliseconds.isFinite, durationMilliseconds >= 0 else {
+                throw ValidationError.invalidTimeRange
+            }
+            duration = durationMilliseconds
+        } else {
+            guard endTime >= startTime else {
+                throw ValidationError.invalidTimeRange
+            }
+            duration = endTime.timeIntervalSince(startTime) * 1_000
         }
         guard (status == .success) == (failureReason == nil) else {
             throw ValidationError.statusReasonMismatch
@@ -146,10 +188,16 @@ public struct RecognitionTimingRecord: Codable, Equatable, Sendable {
         self.imageID = imageID
         self.photoSHA256 = photoSHA256
         self.modelVersion = modelVersion
+        self.sourceSHA = sourceSHA
+        self.detectorModelVersion = detectorModelVersion
+        self.detectorModelSHA256 = detectorModelSHA256
+        self.classifierModelVersion = classifierModelVersion
+        self.classifierModelSHA256 = classifierModelSHA256
+        self.runtimeVersion = runtimeVersion
         self.stage = stage
         self.startTime = startTime
         self.endTime = endTime
-        durationMilliseconds = endTime.timeIntervalSince(startTime) * 1_000
+        self.durationMilliseconds = duration
         self.status = status
         self.failureReason = failureReason
     }
@@ -167,6 +215,12 @@ public struct RecognitionTimingRecord: Codable, Equatable, Sendable {
         case imageID = "image_id"
         case photoSHA256 = "photo_sha256"
         case modelVersion = "model_version"
+        case sourceSHA = "source_sha"
+        case detectorModelVersion = "detector_model_version"
+        case detectorModelSHA256 = "detector_model_sha256"
+        case classifierModelVersion = "classifier_model_version"
+        case classifierModelSHA256 = "classifier_model_sha256"
+        case runtimeVersion = "runtime_version"
         case stage
         case startTime = "start_time"
         case endTime = "end_time"
@@ -206,5 +260,31 @@ public actor RecognitionTimingRecorder {
         defer { try? handle.close() }
         try handle.seekToEnd()
         try handle.write(contentsOf: line)
+    }
+
+    public func jsonLines(forAttemptID attemptID: UUID) throws -> Data {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            throw ExportError.noRecords
+        }
+        let contents = try Data(contentsOf: fileURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+
+        var output = Data()
+        for line in contents.split(separator: 0x0A) {
+            let record = try decoder.decode(RecognitionTimingRecord.self, from: Data(line))
+            guard record.attemptID == attemptID else { continue }
+            output.append(try encoder.encode(record))
+            output.append(0x0A)
+        }
+        guard !output.isEmpty else { throw ExportError.noRecords }
+        return output
+    }
+
+    public enum ExportError: Error, Equatable {
+        case noRecords
     }
 }

@@ -26,43 +26,32 @@ jobs:
         run: brew install xcodegen
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
-      - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml
-      - name: Build ONNX Runtime from official source
-        run: scripts/build_onnxruntime_ios.sh "$RUNNER_TEMP/yujian-onnxruntime-1.29.0" "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0"
-      - name: Install iOS inference runtimes
-        run: pod install --project-directory=.
-      - name: Verify model assets and contracts
+      - name: Compute ONNX Runtime cache identity
+        id: runtime-key
         run: |
-          sha256sum -c Models/SHA256SUMS
-          python3 scripts/validate_model_contracts.py
-      - name: Run Swift domain tests
-        run: swift test --package-path Packages/YujianDomain
-      - name: Build iOS Simulator app
+          python3 scripts/onnxruntime_cache_key.py "$(xcodebuild -version)" "$(xcrun --sdk iphonesimulator --show-sdk-version)" "$(xcrun --sdk iphoneos --show-sdk-version)" > artifacts/runtime-cache-key.json
+          fingerprint="$(python3 -c 'import json; print(json.load(open("artifacts/runtime-cache-key.json"))["fingerprint"])')"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore validated ONNX Runtime cache
+        id: runtime-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
+          key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-
+      - name: Verify or rebuild ONNX Runtime cache
         run: |
-          set -o pipefail
-          xcodebuild \
-            -workspace YujianApp.xcworkspace \
-            -scheme YujianApp \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO \
-            build | tee artifacts/ios-build.log
-      - name: Run iPhone Simulator UI tests
-        run: |
-          set -o pipefail
-          DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for group in d.values() for x in group if x["isAvailable"] and x["name"].startswith("iPhone")))')"
-          xcrun simctl boot "$DEVICE_ID" 2>/dev/null || true
-          open -a Simulator --args -CurrentDeviceUDID "$DEVICE_ID"
-          xcrun simctl bootstatus "$DEVICE_ID" -b
-          xcodebuild \
-            -workspace YujianApp.xcworkspace \
-            -scheme YujianApp \
-            -destination "platform=iOS Simulator,id=${DEVICE_ID}" \
-            -parallel-testing-enabled NO \
-            -maximum-concurrent-test-simulator-destinations 1 \
-            -resultBundlePath artifacts/YujianApp.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
-            test | tee artifacts/ios-ui-tests.log
+          scripts/prepare_onnxruntime_ios.sh "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0" "onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}"
+          cp "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0/.yujian-runtime-cache-manifest.json" artifacts/runtime-cache-manifest.json
+      - name: Save verified ONNX Runtime cache
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
+          key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Run full Simulator build and UI regression
+        run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
       - name: Save build evidence
         if: always()
         uses: actions/upload-artifact@v4

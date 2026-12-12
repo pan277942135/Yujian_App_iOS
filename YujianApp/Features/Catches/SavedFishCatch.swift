@@ -9,6 +9,10 @@ final class SavedFishCatch {
     var speciesName: String
     var confidence: Double
     var modelVersion: String
+    var predictedSpeciesKey: String?
+    var predictedSpeciesName: String?
+    var predictedConfidence: Double?
+    var predictedClassIndex: Int?
     var capturedAt: Date
     var savedAt: Date
     var lengthCentimeters: Double?
@@ -27,6 +31,10 @@ final class SavedFishCatch {
         speciesName: String,
         confidence: Double,
         modelVersion: String,
+        predictedSpeciesKey: String? = nil,
+        predictedSpeciesName: String? = nil,
+        predictedConfidence: Double? = nil,
+        predictedClassIndex: Int? = nil,
         capturedAt: Date,
         savedAt: Date = .now,
         lengthCentimeters: Double?,
@@ -44,6 +52,10 @@ final class SavedFishCatch {
         self.speciesName = speciesName
         self.confidence = confidence
         self.modelVersion = modelVersion
+        self.predictedSpeciesKey = predictedSpeciesKey
+        self.predictedSpeciesName = predictedSpeciesName
+        self.predictedConfidence = predictedConfidence
+        self.predictedClassIndex = predictedClassIndex
         self.capturedAt = capturedAt
         self.savedAt = savedAt
         self.lengthCentimeters = lengthCentimeters

@@ -13,6 +13,85 @@ final class RecognitionContractsTests: XCTestCase {
         XCTAssertEqual(Set(classes.map(\.speciesKey)).count, 15)
     }
 
+    func testTopKUsesProbabilityRankInsteadOfClassIndex() throws {
+        let classes = try FishClassCatalog.load().validatedClasses()
+        var logits = Array(repeating: Float(-8), count: 15)
+        logits[8] = 9
+        logits[4] = 4
+        logits[0] = 2
+
+        let predictions = try ClassifierPredictionRanking.topK(logits: logits, classes: classes)
+
+        XCTAssertEqual(predictions.map(\.classIndex), [8, 4, 0])
+        XCTAssertEqual(predictions.map(\.speciesKey), [classes[8].speciesKey, classes[4].speciesKey, classes[0].speciesKey])
+        XCTAssertGreaterThan(predictions[0].confidence, predictions[1].confidence)
+        XCTAssertGreaterThan(predictions[1].confidence, predictions[2].confidence)
+        XCTAssertEqual(classes.map(\.classIndex), Array(0..<15))
+    }
+
+    func testTopKRejectsNonFiniteLogits() throws {
+        let classes = try FishClassCatalog.load().validatedClasses()
+        var logits = Array(repeating: Float(0), count: 15)
+        logits[0] = .nan
+
+        XCTAssertThrowsError(try ClassifierPredictionRanking.topK(logits: logits, classes: classes)) {
+            XCTAssertEqual($0 as? ClassifierPredictionRankingError, .invalidLogit)
+        }
+    }
+
+    func testMonotonicDurationCanSurviveWallClockAdjustment() throws {
+        let record = try RecognitionTimingRecord(
+            sessionID: UUID(),
+            attemptID: UUID(),
+            imageID: "test-image",
+            photoSHA256: String(repeating: "a", count: 64),
+            modelVersion: "TEST_RUNTIME",
+            stage: .detectorInference,
+            startTime: Date(timeIntervalSince1970: 2),
+            endTime: Date(timeIntervalSince1970: 1),
+            status: .success,
+            durationMilliseconds: 5.25
+        )
+
+        XCTAssertEqual(record.durationMilliseconds, 5.25)
+    }
+
+    func testEvidenceArchiveContainsTheAttemptPayloadAndValidZipRecords() throws {
+        let manifest = Data(#"{"attempt_id":"attempt-42"}"#.utf8)
+        let timings = Data("{\"stage\":\"CLASSIFIER_OUTPUT_READY\"}\n".utf8)
+        let archive = try RecognitionEvidenceArchive.make(files: [
+            RecognitionEvidenceFile(path: "manifest.json", contents: manifest),
+            RecognitionEvidenceFile(path: "recognition_timing.jsonl", contents: timings)
+        ])
+
+        XCTAssertEqual(littleEndianUInt32(archive, at: 0), 0x0403_4b50)
+        let pathLength = Int(littleEndianUInt16(archive, at: 26))
+        let extraLength = Int(littleEndianUInt16(archive, at: 28))
+        let payloadOffset = 30 + pathLength + extraLength
+        let payloadLength = Int(littleEndianUInt32(archive, at: 18))
+        let payload = Data(archive[payloadOffset..<(payloadOffset + payloadLength)])
+
+        XCTAssertEqual(String(decoding: archive[30..<(30 + pathLength)], as: UTF8.self), "manifest.json")
+        XCTAssertEqual(payload, manifest)
+        XCTAssertEqual(littleEndianUInt32(archive, at: archive.count - 22), 0x0605_4b50)
+        XCTAssertTrue(archive.range(of: Data("recognition_timing.jsonl".utf8)) != nil)
+        XCTAssertTrue(archive.range(of: Data("CLASSIFIER_OUTPUT_READY".utf8)) != nil)
+    }
+
+    func testEvidenceArchiveRejectsUnsafeAndDuplicatePaths() throws {
+        XCTAssertThrowsError(try RecognitionEvidenceArchive.make(files: [
+            RecognitionEvidenceFile(path: "../photo.jpg", contents: Data([1]))
+        ])) {
+            XCTAssertEqual($0 as? RecognitionEvidenceArchiveError, .invalidPath)
+        }
+        XCTAssertThrowsError(try RecognitionEvidenceArchive.make(files: [
+            RecognitionEvidenceFile(path: "manifest.json", contents: Data([1])),
+            RecognitionEvidenceFile(path: "manifest.json", contents: Data([2]))
+        ])) {
+            XCTAssertEqual($0 as? RecognitionEvidenceArchiveError, .duplicatePath)
+        }
+    }
+
     func testQualityGateRequiresOneCompleteLargeFish() {
         let detection = FishDetection(
             confidence: 0.82,
@@ -218,6 +297,41 @@ final class RecognitionContractsTests: XCTestCase {
         XCTAssertTrue(decoded.allSatisfy { abs($0.durationMilliseconds - 25) < 0.001 })
     }
 
+    func testTimingExportIncludesOnlyTheSelectedAttempt() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("YujianTimingExportTests-\(UUID().uuidString)", isDirectory: true)
+        let fileURL = directory.appendingPathComponent("recognition.jsonl")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let recorder = RecognitionTimingRecorder(fileURL: fileURL)
+        let selectedAttemptID = UUID()
+        let otherAttemptID = UUID()
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        for (attemptID, imageID) in [(selectedAttemptID, "selected"), (otherAttemptID, "other")] {
+            let record = try RecognitionTimingRecord(
+                sessionID: UUID(),
+                attemptID: attemptID,
+                imageID: imageID,
+                photoSHA256: String(repeating: "c", count: 64),
+                modelVersion: "TEST_RUNTIME",
+                stage: .detectorInference,
+                startTime: start,
+                endTime: start.addingTimeInterval(0.01),
+                status: .success
+            )
+            try await recorder.append(record)
+        }
+
+        let data = try await recorder.jsonLines(forAttemptID: selectedAttemptID)
+        let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
+        XCTAssertEqual(lines.count, 1)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let record = try decoder.decode(RecognitionTimingRecord.self, from: Data(lines[0].utf8))
+        XCTAssertEqual(record.attemptID, selectedAttemptID)
+        XCTAssertEqual(record.imageID, "selected")
+    }
+
     private func timingRecord(
         hash: String = String(repeating: "a", count: 64),
         start: Date,
@@ -234,5 +348,16 @@ final class RecognitionContractsTests: XCTestCase {
             endTime: end,
             status: .success
         )
+    }
+
+    private func littleEndianUInt16(_ data: Data, at offset: Int) -> UInt16 {
+        UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+    }
+
+    private func littleEndianUInt32(_ data: Data, at offset: Int) -> UInt32 {
+        UInt32(data[offset])
+            | (UInt32(data[offset + 1]) << 8)
+            | (UInt32(data[offset + 2]) << 16)
+            | (UInt32(data[offset + 3]) << 24)
     }
 }

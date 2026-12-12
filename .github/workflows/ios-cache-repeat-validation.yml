@@ -1,0 +1,23 @@
+name: iOS Runtime cache warm-run acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prime-cache:
+    uses: ./.github/workflows/ios-fast-validation.yml
+    with:
+      run-label: prime
+
+  warm-runs:
+    needs: prime-cache
+    strategy:
+      max-parallel: 1
+      matrix:
+        sample: [1, 2, 3]
+    uses: ./.github/workflows/ios-fast-validation.yml
+    with:
+      run-label: warm-${{ matrix.sample }}
