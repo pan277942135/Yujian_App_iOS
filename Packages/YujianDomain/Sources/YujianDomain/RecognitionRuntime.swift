@@ -73,6 +73,7 @@ public enum RecognitionStage: String, Codable, Sendable {
     case classifierInference = "CLASSIFIER_INFERENCE"
     case classifierOutputReady = "CLASSIFIER_OUTPUT_READY"
     case visionAssetStatus = "VISION_ASSET_STATUS"
+    case visionAssetDownload = "VISION_ASSET_DOWNLOAD"
     case visionSegmentation = "VISION_SEGMENTATION"
     case visionQualityLevel = "VISION_QUALITY_LEVEL"
     case maskOutputReady = "MASK_OUTPUT_READY"
@@ -114,6 +115,8 @@ public enum RecognitionFailureReason: String, Codable, Sendable {
     case readbackMismatch = "READBACK_MISMATCH"
     case combinedIntoImageDecode = "COMBINED_INTO_IMAGE_DECODE"
     case featureNotImplemented = "FEATURE_NOT_IMPLEMENTED"
+    case assetsAlreadyReady = "ASSETS_ALREADY_READY"
+    case assetDownloadFailed = "ASSET_DOWNLOAD_FAILED"
 }
 
 public struct RecognitionTimingRecord: Codable, Equatable, Sendable {

@@ -34,13 +34,41 @@ struct VisionSeedBoxPOCResult {
 /// in the lower-left coordinate system used by Vision observations.
 @available(iOS 27.0, *)
 enum VisionSeedBoxPOC {
-    static func assetStatusDescription(seedBox: NormalizedRect) async -> String {
+    enum AssetStatus: String, Sendable {
+        case ready
+        case notReady
+        case downloading
+        case error
+        case unknown
+    }
+
+    static func assetStatus(seedBox: NormalizedRect) async -> AssetStatus {
         let request = GenerateIterativeSegmentationRequest(seedBox: seedBox)
-        return String(describing: await request.assetStatus)
+        switch await request.assetStatus {
+        case .ready:
+            .ready
+        case .notReady:
+            .notReady
+        case .downloading:
+            .downloading
+        case .error(_):
+            .error
+        @unknown default:
+            .unknown
+        }
+    }
+
+    static func assetStatusDescription(seedBox: NormalizedRect) async -> String {
+        await assetStatus(seedBox: seedBox).rawValue
     }
 
     static func apiRevisionDescription(seedBox: NormalizedRect) -> String {
         String(describing: GenerateIterativeSegmentationRequest(seedBox: seedBox).revision)
+    }
+
+    static func downloadAssets(seedBox: NormalizedRect) async throws {
+        let request = GenerateIterativeSegmentationRequest(seedBox: seedBox)
+        try await request.downloadAssets()
     }
 
     static func visionSeedBox(fromTopLeft box: CGRect) -> NormalizedRect {

@@ -69,6 +69,11 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
             "source_sha": "b" * 40,
             "production_mask_admitted": False,
             "vision_api_revision": "revision-1",
+            "vision_asset_status_before": "notReady",
+            "vision_asset_download_status": "DOWNLOAD_COMPLETED",
+            "vision_asset_download_duration_ms": 320.0,
+            "vision_asset_status_after_download": "ready",
+            "download_time_included_in_quality_request_duration": False,
             "quality_modes": qualities,
         }
         (self.attempt_directory / "vision-seedbox-poc.json").write_text(
@@ -98,6 +103,22 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         self.assertEqual(result["status"], "THREE_QUALITY_REQUESTS_RAN_NO_MASK_CONFIRMED")
         self.assertEqual(result["mask_return_count"], 0)
 
+    def test_reports_asset_download_failure_without_claiming_quality_requests_ran(self):
+        self.write_report(mode_status="ASSET_DOWNLOAD_FAILED")
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["status"] = "SEEDBOX_ASSET_DOWNLOAD_FAILED"
+        report["vision_asset_download_status"] = "DOWNLOAD_FAILED"
+        report["vision_asset_download_failure_code"] = "URLError"
+        for mode in report["quality_modes"]:
+            mode["duration_ms"] = 0
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        result = validate(self.root, IOS_27_RUNTIME)
+
+        self.assertEqual(result["status"], "SEEDBOX_ASSET_DOWNLOAD_FAILED")
+        self.assertEqual(result["quality_request_count"], 0)
+
     def test_rejects_missing_mode(self):
         self.write_report()
         report_path = self.attempt_directory / "vision-seedbox-poc.json"
@@ -106,6 +127,16 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report_path.write_text(json.dumps(report), encoding="utf-8")
 
         with self.assertRaisesRegex(ValueError, "Fast/Balanced/Accurate"):
+            validate(self.root, IOS_27_RUNTIME)
+
+    def test_rejects_missing_asset_download_timing(self):
+        self.write_report()
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report.pop("vision_asset_download_duration_ms")
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "asset download duration"):
             validate(self.root, IOS_27_RUNTIME)
 
     def test_rejects_missing_mask_artifact(self):

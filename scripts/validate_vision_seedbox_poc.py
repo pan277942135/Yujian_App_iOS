@@ -81,6 +81,20 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
         raise ValueError("POC report source SHA is missing or invalid")
     if not isinstance(report.get("vision_api_revision"), str):
         raise ValueError("POC report API revision is missing")
+    for field in ("vision_asset_status_before", "vision_asset_status_after_download"):
+        if not isinstance(report.get(field), str) or not report[field]:
+            raise ValueError(f"POC report {field} is missing")
+    download_status = report.get("vision_asset_download_status")
+    if download_status not in {"NOT_REQUIRED_ALREADY_READY", "DOWNLOAD_COMPLETED", "DOWNLOAD_FAILED"}:
+        raise ValueError("POC report asset download status is missing or invalid")
+    download_duration = report.get("vision_asset_download_duration_ms")
+    if not isinstance(download_duration, (int, float)) or isinstance(download_duration, bool) or download_duration < 0:
+        raise ValueError("POC report asset download duration is missing or invalid")
+    if report.get("download_time_included_in_quality_request_duration") is not False:
+        raise ValueError("asset download time must be reported separately from quality request durations")
+    download_failure = report.get("vision_asset_download_failure_code")
+    if download_status == "DOWNLOAD_FAILED" and not isinstance(download_failure, str):
+        raise ValueError("failed asset download is missing its failure code")
     modes = report.get("quality_modes")
     if not isinstance(modes, list):
         raise ValueError("POC report quality modes must be a list")
@@ -110,16 +124,25 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
                     raise ValueError(f"{quality} mask dimensions do not match the report: {filename}")
     if returned_mask_count and report.get("status") != "SEEDBOX_RUNTIME_MASKS_RETURNED":
         raise ValueError("report status does not match the returned mask artifacts")
-    if not returned_mask_count and report.get("status") != "THREE_QUALITY_REQUESTS_RAN_NO_MASK_CONFIRMED":
+    if download_status == "DOWNLOAD_FAILED":
+        if report.get("status") != "SEEDBOX_ASSET_DOWNLOAD_FAILED":
+            raise ValueError("report does not identify the asset download blocker")
+        if any(mode.get("status") != "ASSET_DOWNLOAD_FAILED" for mode in by_quality.values()):
+            raise ValueError("quality modes must be marked skipped after the asset download failed")
+    elif not returned_mask_count and report.get("status") != "THREE_QUALITY_REQUESTS_RAN_NO_MASK_CONFIRMED":
         raise ValueError("report does not clearly state that all three requests ran without a mask")
+
+    request_count = sum(mode.get("status") != "ASSET_DOWNLOAD_FAILED" for mode in by_quality.values())
 
     return {
         "valid": True,
         "status": report["status"],
         "attempt_id": report.get("attempt_id"),
         "photo_sha256": photo_sha,
-        "quality_request_count": len(by_quality),
+        "quality_request_count": request_count,
         "mask_return_count": returned_mask_count,
+        "asset_download_status": download_status,
+        "asset_download_duration_ms": download_duration,
         "simulator_runtime": simulator_runtime,
         "report_path": report_path.relative_to(directory).as_posix(),
     }

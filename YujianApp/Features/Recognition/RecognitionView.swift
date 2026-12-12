@@ -579,6 +579,7 @@ struct RecognitionView: View {
         } else {
             for stage in [
                 RecognitionStage.visionAssetStatus,
+                .visionAssetDownload,
                 .visionQualityLevel,
                 .visionSegmentation,
                 .maskOutputReady,

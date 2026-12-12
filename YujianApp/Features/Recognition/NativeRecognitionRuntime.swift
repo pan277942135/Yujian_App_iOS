@@ -268,6 +268,7 @@ actor NativeFishRecognitionRuntime {
             notRunStages = [
                 .visionSegmentation,
                 .visionAssetStatus,
+                .visionAssetDownload,
                 .visionQualityLevel,
                 .maskOutputReady,
                 .maskRestore,
