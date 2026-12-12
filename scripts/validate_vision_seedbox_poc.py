@@ -190,8 +190,8 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
             quality for quality, mode in by_quality.items()
             if mode.get("status") != "ASSET_DOWNLOAD_FAILED" and not str(mode.get("status", "")).startswith("SKIPPED_")
         ]
-        if len(attempted_qualities) > 1 or any(quality != "fast" for quality in attempted_qualities):
-            raise ValueError("quality requests continued after Vision assets stayed unready")
+        if attempted_qualities:
+            raise ValueError("quality requests were issued while Vision assets stayed unready")
     if download_status == "DOWNLOAD_FAILED":
         if any(mode.get("status") != "ASSET_DOWNLOAD_FAILED" for mode in by_quality.values()):
             raise ValueError("quality modes must be marked skipped after the asset download failed")

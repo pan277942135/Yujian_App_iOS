@@ -135,32 +135,32 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         self.assertEqual(result["status"], "SEEDBOX_ASSET_DOWNLOAD_FAILED")
         self.assertEqual(result["quality_request_count"], 0)
 
-    def test_accepts_one_fast_probe_when_assets_remain_unready(self):
-        self.write_report(mode_status="REQUEST_FAILED")
+    def test_skips_seedbox_quality_requests_when_assets_remain_unready(self):
+        self.write_report(mode_status="SKIPPED_ASSET_NOT_READY")
         report_path = self.attempt_directory / "vision-seedbox-poc.json"
         report = json.loads(report_path.read_text(encoding="utf-8"))
-        report["status"] = "SEEDBOX_ASSET_NOT_READY_ONE_PROBE_FAILED"
+        report["status"] = "SEEDBOX_ASSET_NOT_READY"
         report["vision_asset_status_after_download"] = "notReady"
         report["vision_asset_status_after_ready_wait"] = "notReady"
         report["vision_asset_ready_wait_outcome"] = "ASSET_NOT_READY_TIMEOUT"
-        report["vision_asset_ready_wait_duration_ms"] = 6_827.1
+        report["vision_asset_ready_wait_duration_ms"] = 7_999.0
         report["vision_asset_ready_wait_max_ms"] = 8_000
         report["vision_asset_status_timeline"].append({
-            "phase": "ready_poll_10",
+            "phase": "ready_poll_16",
             "status": "notReady",
-            "elapsed_ms": 6_827.1,
+            "elapsed_ms": 7_999.0,
             "error": None,
         })
-        report["quality_modes"][1].update({"status": "SKIPPED_ASSET_NOT_READY", "duration_ms": 0})
-        report["quality_modes"][2].update({"status": "SKIPPED_ASSET_NOT_READY", "duration_ms": 0})
+        for mode in report["quality_modes"]:
+            mode["duration_ms"] = 0
         report_path.write_text(json.dumps(report), encoding="utf-8")
 
         result = validate(self.root, IOS_27_RUNTIME)
 
-        self.assertEqual(result["quality_request_count"], 1)
+        self.assertEqual(result["quality_request_count"], 0)
         self.assertEqual(result["asset_status_after_wait"], "notReady")
 
-    def test_rejects_repeated_quality_requests_while_assets_are_unready(self):
+    def test_rejects_any_quality_request_while_assets_are_unready(self):
         self.write_report(mode_status="REQUEST_FAILED")
         report_path = self.attempt_directory / "vision-seedbox-poc.json"
         report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -174,7 +174,23 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report["quality_modes"][2]["duration_ms"] = 0
         report_path.write_text(json.dumps(report), encoding="utf-8")
 
-        with self.assertRaisesRegex(ValueError, "continued after Vision assets stayed unready"):
+        with self.assertRaisesRegex(ValueError, "quality requests were issued while Vision assets stayed unready"):
+            validate(self.root, IOS_27_RUNTIME)
+
+    def test_rejects_asset_readiness_wait_overrun(self):
+        self.write_report(mode_status="SKIPPED_ASSET_NOT_READY")
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["status"] = "SEEDBOX_ASSET_NOT_READY"
+        report["vision_asset_status_after_download"] = "notReady"
+        report["vision_asset_status_after_ready_wait"] = "notReady"
+        report["vision_asset_ready_wait_outcome"] = "ASSET_NOT_READY_TIMEOUT"
+        report["vision_asset_ready_wait_duration_ms"] = 9_001
+        for mode in report["quality_modes"]:
+            mode["duration_ms"] = 0
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "asset ready wait exceeded its finite timeout"):
             validate(self.root, IOS_27_RUNTIME)
 
     def test_accepts_foreground_instance_mask_with_real_artifacts(self):

@@ -150,29 +150,41 @@ enum VisionSeedBoxPOCRunner {
         )
 
         let assetReadyWaitStartedAt = RecognitionTimepoint.now
+        let assetReadyWaitDeadline = assetReadyWaitStartedAt.uptimeSeconds
+            + Double(assetReadyWaitMaxMilliseconds) / 1_000
         var assetStatusAfterWaitSnapshot = assetStatusAfterDownloadSnapshot
+        var readyPoll = 0
         if assetDownloadStatus != "DOWNLOAD_FAILED", assetStatusAfterWaitSnapshot.status != .ready {
-            for poll in 1...10 {
+            while true {
                 guard !Task.isCancelled else { break }
+                let remainingNanoseconds = UInt64(max(
+                    0,
+                    (assetReadyWaitDeadline - ProcessInfo.processInfo.systemUptime) * 1_000_000_000
+                ))
+                guard remainingNanoseconds > 0 else { break }
                 do {
-                    try await Task.sleep(nanoseconds: 500_000_000)
+                    try await Task.sleep(nanoseconds: min(500_000_000, remainingNanoseconds))
                 } catch {
                     break
                 }
+                guard ProcessInfo.processInfo.systemUptime < assetReadyWaitDeadline else { break }
+                readyPoll += 1
                 assetStatusAfterWaitSnapshot = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
                 assetStatusTimeline.append(assetStatusRecord(
-                    phase: "ready_poll_\(poll)",
+                    phase: "ready_poll_\(readyPoll)",
                     snapshot: assetStatusAfterWaitSnapshot,
                     startedAt: statusTimelineStartedAt
                 ))
                 if let error = assetStatusAfterWaitSnapshot.error {
-                    visionFailures.append(["phase": "asset_status_poll_\(poll)", "error": error.dictionary])
+                    visionFailures.append(["phase": "asset_status_poll_\(readyPoll)", "error": error.dictionary])
                 }
                 if assetStatusAfterWaitSnapshot.status == .ready || assetStatusAfterWaitSnapshot.status == .error {
                     break
                 }
             }
         }
+        let assetReadyWaitEndedAt = RecognitionTimepoint.now
+        let assetReadyWaitDurationMilliseconds = assetReadyWaitStartedAt.durationMilliseconds(until: assetReadyWaitEndedAt)
 
         let assetReadyWaitOutcome: String
         if assetStatusAfterWaitSnapshot.status == .ready {
@@ -217,7 +229,7 @@ enum VisionSeedBoxPOCRunner {
                 ))
                 continue
             }
-            if assetStatusAfterWaitSnapshot.status != .ready, quality != .fast {
+            if assetStatusAfterWaitSnapshot.status != .ready {
                 await RecognitionDiagnostics.record(
                     context: context,
                     modelVersion: "APPLE_VISION_SEEDBOX_POC_\(quality.rawValue.uppercased())",
@@ -482,7 +494,7 @@ enum VisionSeedBoxPOCRunner {
             assetStatusAfterWait: assetStatusAfterWaitSnapshot.status.rawValue,
             assetReadyWaitOutcome: assetReadyWaitOutcome,
             assetStatusAfter: assetStatusAfterValue.status.rawValue,
-            assetReadyWaitDurationMilliseconds: assetReadyWaitStartedAt.durationMilliseconds(until: RecognitionTimepoint.now),
+            assetReadyWaitDurationMilliseconds: assetReadyWaitDurationMilliseconds,
             assetStatusTimeline: assetStatusTimeline,
             visionFailures: visionFailures,
             foregroundInstanceMask: foregroundInstance.dictionary,
