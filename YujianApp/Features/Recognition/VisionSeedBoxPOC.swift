@@ -26,7 +26,7 @@ struct VisionSeedBoxPOCResult {
     let quality: VisionSeedBoxQuality
     let revision: GenerateIterativeSegmentationRequest.Revision
 
-    var maskPixelBuffer: CVPixelBuffer? { observation?.pixelBuffer }
+    var maskPixelBuffer: CVReadOnlyPixelBuffer? { observation?.pixelBuffer }
 }
 
 /// Isolated iOS 27 SDK proof for Vision SeedBox. It accepts the real detector
@@ -44,7 +44,7 @@ enum VisionSeedBoxPOC {
 
     static func assetStatus(seedBox: NormalizedRect) async -> AssetStatus {
         let request = GenerateIterativeSegmentationRequest(seedBox: seedBox)
-        switch await request.assetStatus {
+        return switch await request.assetStatus {
         case .ready:
             .ready
         case .notReady:

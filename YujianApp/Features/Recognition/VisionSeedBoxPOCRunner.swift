@@ -238,7 +238,7 @@ enum VisionSeedBoxPOCRunner {
             let restoreStartedAt = RecognitionTimepoint.now
             do {
                 let artifact = try writeMaskArtifacts(
-                    maskPixelBuffer: maskPixelBuffer,
+                    from: maskPixelBuffer,
                     originalImage: cgImage,
                     detectorBox: detection.box,
                     quality: quality,
@@ -296,9 +296,11 @@ enum VisionSeedBoxPOCRunner {
                     quality: quality,
                     apiRevision: apiRevision,
                     duration: requestStartedAt.durationMilliseconds(until: requestEndedAt),
-                    maskWidth: CVPixelBufferGetWidth(maskPixelBuffer),
-                    maskHeight: CVPixelBufferGetHeight(maskPixelBuffer),
-                    pixelFormat: String(format: "0x%08x", CVPixelBufferGetPixelFormatType(maskPixelBuffer)),
+                    maskWidth: maskPixelBuffer.withUnsafeBuffer { CVPixelBufferGetWidth($0) },
+                    maskHeight: maskPixelBuffer.withUnsafeBuffer { CVPixelBufferGetHeight($0) },
+                    pixelFormat: maskPixelBuffer.withUnsafeBuffer {
+                        String(format: "0x%08x", CVPixelBufferGetPixelFormatType($0))
+                    },
                     failureCode: String(describing: type(of: error))
                 ))
             }
@@ -442,6 +444,24 @@ enum VisionSeedBoxPOCRunner {
         )
     }
 
+    private static func writeMaskArtifacts(
+        from readOnlyPixelBuffer: CVReadOnlyPixelBuffer,
+        originalImage: CGImage,
+        detectorBox: NormalizedFishBox,
+        quality: VisionSeedBoxQuality,
+        directory: URL
+    ) throws -> VisionSeedBoxMaskArtifact {
+        try readOnlyPixelBuffer.withUnsafeBuffer { pixelBuffer in
+            try writeMaskArtifacts(
+                maskPixelBuffer: pixelBuffer,
+                originalImage: originalImage,
+                detectorBox: detectorBox,
+                quality: quality,
+                directory: directory
+            )
+        }
+    }
+
     private static func maskStatistics(
         _ image: CGImage,
         detectorBox: NormalizedFishBox
@@ -571,7 +591,7 @@ enum VisionSeedBoxPOCRunner {
                 [Double($0.x1), Double($0.y1), Double($0.x2), Double($0.y2)] as [Double]
             } as Any? ?? NSNull(),
             "vision_seed_box_xywh_normalized_bottom_left": visionBox.map {
-                [Double($0.x), Double($0.y), Double($0.width), Double($0.height)] as [Double]
+                [Double($0.origin.x), Double($0.origin.y), Double($0.width), Double($0.height)] as [Double]
             } as Any? ?? NSNull(),
             "vision_asset_status_before": assetStatusBefore,
             "vision_asset_download_status": assetDownloadStatus,
@@ -598,7 +618,7 @@ enum VisionSeedBoxPOCRunner {
     }
 }
 
-private struct VisionSeedBoxMaskArtifact {
+private struct VisionSeedBoxMaskArtifact: Sendable {
     let rawWidth: Int
     let rawHeight: Int
     let restoredWidth: Int
