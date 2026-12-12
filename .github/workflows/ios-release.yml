@@ -24,6 +24,40 @@ jobs:
           swift --version | tee artifacts/swift-version.txt
           xcrun --sdk iphoneos --show-sdk-version | tee artifacts/iphoneos-sdk-version.txt
           uname -m | tee artifacts/runner-architecture.txt
+      - name: Compute pinned JPEG decoder cache identity
+        id: jpeg-key
+        run: |
+          python3 scripts/libjpeg_turbo_cache_identity.py > artifacts/libjpeg-turbo-ios-build-identity.json
+          fingerprint="$(python3 -c 'import json; print(json.load(open("artifacts/libjpeg-turbo-ios-build-identity.json"))["fingerprint"])')"
+          echo "key=ios-libjpeg-turbo-${{ runner.os }}-${{ runner.arch }}-$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore validated pinned JPEG decoder XCFramework
+        id: jpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            Native/libjpeg-turbo.xcframework
+            Native/include
+            Native/.yujian-libjpeg-turbo-ios-build.json
+          key: ${{ steps.jpeg-key.outputs.key }}
+      - name: Record JPEG decoder cache status
+        env:
+          CACHE_KEY: ${{ steps.jpeg-key.outputs.key }}
+          CACHE_HIT: ${{ steps.jpeg-cache.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.jpeg-cache.outputs.cache-matched-key }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = {
+              "key": os.environ["CACHE_KEY"],
+              "exact_cache_hit": os.environ.get("CACHE_HIT") == "true",
+              "matched_key": os.environ.get("CACHE_MATCHED_KEY") or None,
+              "integrity_gate": "pinned source, build script, Xcode/SDK versions, and XCFramework architectures",
+          }
+          Path("artifacts/libjpeg-turbo-cache-status.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
       - name: Install XcodeGen
         run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
       - name: Compute ONNX Runtime cache identity
@@ -59,6 +93,15 @@ jobs:
         run: python3 scripts/materialize_podfile_lock.py "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0"
       - name: Prepare pinned JPEG decoder for iOS
         run: bash scripts/prepare_libjpeg_turbo_ios.sh artifacts
+      - name: Save validated pinned JPEG decoder XCFramework
+        if: ${{ success() && steps.jpeg-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Native/libjpeg-turbo.xcframework
+            Native/include
+            Native/.yujian-libjpeg-turbo-ios-build.json
+          key: ${{ steps.jpeg-key.outputs.key }}
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
       - name: Refresh local Runtime spec checksums
