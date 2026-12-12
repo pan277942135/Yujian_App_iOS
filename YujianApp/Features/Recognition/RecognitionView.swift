@@ -347,6 +347,7 @@ struct RecognitionView: View {
                 ForEach(Array(result.predictions.enumerated()), id: \.element.classIndex) { rank, prediction in
                     HStack {
                         Text("Top \(rank + 1) · \(prediction.commonNameZh)")
+                            .accessibilityIdentifier("recognition-top-\(rank + 1)")
                         Spacer()
                         Text(String(format: "%.1f%%", prediction.confidence * 100))
                             .monospacedDigit()

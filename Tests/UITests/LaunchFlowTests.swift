@@ -1,4 +1,5 @@
 import CryptoKit
+import UIKit
 import XCTest
 
 final class LaunchFlowTests: XCTestCase {
@@ -195,10 +196,51 @@ final class LaunchFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testGeneratedBlankImageIsRejectedBeforeClassifier() throws {
+        let photoData = try solidJPEG(width: 640, height: 480, color: .black)
+        let app = XCUIApplication()
+        app.launchArguments = ["--recognition-candidate-admission", "--recognition-test-fixture"]
+        app.launchEnvironment["YUJIAN_TEST_IMAGE_BASE64"] = photoData.base64EncodedString()
+        app.launch()
+
+        app.tabBars.buttons["识鱼"].tap()
+        XCTAssertTrue(app.staticTexts["检测状态：未检测到鱼"].waitForExistence(timeout: 180))
+        XCTAssertFalse(app.staticTexts["classifier-tensor-contract"].exists)
+        XCTAssertFalse(app.staticTexts["recognition-top-1"].exists)
+        XCTAssertFalse(app.buttons["open-recognition-result-form"].exists)
+    }
+
+    @MainActor
+    func testCorruptImageFailsWithoutRecognitionResult() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--recognition-candidate-admission", "--recognition-test-fixture"]
+        app.launchEnvironment["YUJIAN_TEST_IMAGE_BASE64"] = Data("not an image".utf8).base64EncodedString()
+        app.launch()
+
+        app.tabBars.buttons["识鱼"].tap()
+        XCTAssertTrue(app.alerts["模型联调失败"].waitForExistence(timeout: 180))
+        XCTAssertFalse(app.staticTexts["recognition-result-photo-sha"].exists)
+        XCTAssertFalse(app.staticTexts["classifier-tensor-contract"].exists)
+    }
+
+    @MainActor
     private func addScreenshot(_ name: String, from app: XCUIApplication) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    private func solidJPEG(width: Int, height: Int, color: UIColor) throws -> Data {
+        let size = CGSize(width: width, height: height)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { context in
+            color.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        guard let data = image.jpegData(compressionQuality: 0.95) else {
+            throw NSError(domain: "LaunchFlowTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not encode the generated test image."])
+        }
+        return data
     }
 }
