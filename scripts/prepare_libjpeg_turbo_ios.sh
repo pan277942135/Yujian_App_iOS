@@ -193,7 +193,7 @@ outputs = {
 manifest = {
     **identity,
     "xcframework_architectures": {
-        library["SupportedPlatformVariant"] or "device": library["SupportedArchitectures"]
+        library.get("SupportedPlatformVariant") or "device": library["SupportedArchitectures"]
         for library in libraries
     },
     "outputs_sha256": outputs,
