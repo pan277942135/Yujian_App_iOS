@@ -126,17 +126,25 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(lengthField.waitForExistence(timeout: 5))
         lengthField.tap()
         lengthField.typeText("34.5")
+        let nextFieldButton = app.buttons["catch-focus-next"]
+        XCTAssertTrue(nextFieldButton.waitForExistence(timeout: 5))
+        nextFieldButton.tap()
         let weightField = app.textFields["catch-weight"]
-        weightField.tap()
+        XCTAssertTrue(weightField.waitForExistence(timeout: 5))
         weightField.typeText("2.1")
+        nextFieldButton.tap()
         let locationField = app.textFields["catch-location"]
-        locationField.tap()
+        XCTAssertTrue(locationField.waitForExistence(timeout: 5))
         locationField.typeText("巢湖")
+        nextFieldButton.tap()
         let storyField = app.descendants(matching: .any)
             .matching(identifier: "catch-story")
             .firstMatch
-        storyField.tap()
+        XCTAssertTrue(storyField.waitForExistence(timeout: 5))
         storyField.typeText(storyToken)
+        let doneFieldButton = app.buttons["catch-focus-done"]
+        XCTAssertTrue(doneFieldButton.waitForExistence(timeout: 5))
+        doneFieldButton.tap()
 
         XCTAssertTrue(saveButton.isHittable)
         saveButton.tap()

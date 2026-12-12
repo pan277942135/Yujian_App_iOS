@@ -20,6 +20,14 @@ struct CatchComposerView: View {
     @State private var saveError: String?
     @State private var saveConfirmation: String?
     @State private var isSavingCatch = false
+    @FocusState private var focusedField: InputField?
+
+    private enum InputField: Hashable {
+        case length
+        case weight
+        case location
+        case story
+    }
 
     init(photo: PhotoDraft?, recognition: NativeRecognitionResult? = nil) {
         self.photo = photo
@@ -86,15 +94,19 @@ struct CatchComposerView: View {
                     DatePicker("钓获时间", selection: $capturedAt, displayedComponents: [.date, .hourAndMinute])
                     TextField("长度（厘米，可选）", text: $lengthText)
                         .keyboardType(.decimalPad)
+                        .focused($focusedField, equals: .length)
                         .accessibilityIdentifier("catch-length")
                     TextField("重量（千克，可选）", text: $weightText)
                         .keyboardType(.decimalPad)
+                        .focused($focusedField, equals: .weight)
                         .accessibilityIdentifier("catch-weight")
                     TextField("地点（可选）", text: $location)
                         .textInputAutocapitalization(.never)
+                        .focused($focusedField, equals: .location)
                         .accessibilityIdentifier("catch-location")
                     TextField("钓获故事（可选）", text: $story, axis: .vertical)
                         .lineLimit(3...6)
+                        .focused($focusedField, equals: .story)
                         .accessibilityIdentifier("catch-story")
                 }
 
@@ -126,6 +138,15 @@ struct CatchComposerView: View {
                     Button("保存") { Task { await saveCatch() } }
                         .disabled(species.isEmpty || selectedSpeciesKey.isEmpty || isSavingCatch)
                         .accessibilityIdentifier("save-catch")
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    if focusedField != .story {
+                        Button("下一项", action: focusNextInput)
+                            .accessibilityIdentifier("catch-focus-next")
+                    }
+                    Button("完成") { focusedField = nil }
+                        .accessibilityIdentifier("catch-focus-done")
                 }
             }
             .task {
@@ -204,6 +225,15 @@ struct CatchComposerView: View {
             }
         } catch {
             speciesLoadError = "鱼种目录暂时无法读取。关闭此页后重试。"
+        }
+    }
+
+    private func focusNextInput() {
+        switch focusedField {
+        case .length: focusedField = .weight
+        case .weight: focusedField = .location
+        case .location: focusedField = .story
+        case .story, .none: focusedField = nil
         }
     }
 
