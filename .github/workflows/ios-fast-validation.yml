@@ -40,7 +40,7 @@ jobs:
       - name: Validate Python scripts
         run: |
           bash -n scripts/*.sh
-          python3 -m py_compile scripts/validate_model_contracts.py scripts/validate_recognition_evidence.py scripts/validate_vision_seedbox_poc.py scripts/compare_model_reference.py scripts/run_python_model_reference.py scripts/onnxruntime_cache.py scripts/onnxruntime_cache_key.py scripts/materialize_podfile_lock.py scripts/validate_materialized_podfile_lock.py scripts/adjust_pods_deployment_target.py scripts/tests/test_onnxruntime_cache_key.py scripts/tests/test_validate_materialized_podfile_lock.py scripts/tests/test_adjust_pods_deployment_target.py
+          python3 -m py_compile scripts/validate_model_contracts.py scripts/validate_recognition_evidence.py scripts/validate_vision_seedbox_poc.py scripts/compare_model_reference.py scripts/run_preprocessing_experiments.py scripts/run_python_model_reference.py scripts/onnxruntime_cache.py scripts/onnxruntime_cache_key.py scripts/materialize_podfile_lock.py scripts/validate_materialized_podfile_lock.py scripts/adjust_pods_deployment_target.py scripts/tests/test_preprocessing_experiments.py scripts/tests/test_onnxruntime_cache_key.py scripts/tests/test_validate_vision_seedbox_poc.py scripts/tests/test_validate_materialized_podfile_lock.py scripts/tests/test_adjust_pods_deployment_target.py
           python3 -m unittest discover -s scripts/tests -v
 
   l1-simulator:
@@ -51,6 +51,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
         run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+      - name: Set up cached preprocessing experiment runtimes
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-preprocessing-experiments.txt
+      - name: Install pinned preprocessing experiment runtimes
+        run: python -m pip install --disable-pip-version-check -r requirements-preprocessing-experiments.txt
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
       - name: Materialize locked CocoaPods dependency graph

@@ -128,6 +128,19 @@ actor NativeFishRecognitionRuntime {
             stage: .exifNormalize,
             reason: .combinedIntoImageDecode
         )
+        RecognitionDiagnostics.persistTestPixelImage(
+            context: timingContext,
+            imageName: "canonical-rgb",
+            width: image.width,
+            height: image.height,
+            bytes: Data(image.pixels),
+            attributes: [
+                "decoder": "ImageIO CGImageSource + CoreGraphics",
+                "orientation": "upright_after_exif_transform",
+                "color_space": "sRGB",
+                "alpha_handling": "premultipliedLast_rendered_then_RGB_channels_copied",
+            ]
+        )
 
         await RecognitionDiagnostics.recordMemory(context: timingContext, phase: "before_detector")
         let detectorStartedAt = RecognitionTimepoint.now
@@ -629,7 +642,21 @@ private actor TFLiteFishClassifier: FishClassifierProtocol {
         let preprocessStartedAt = RecognitionTimepoint.now
         let tensorData: Data
         do {
-            tensorData = try image.classifierTensor(cropBox: crop)
+            let cropPixels = crop.pixelCrop(width: image.width, height: image.height)
+            let classifierCrop = try image.crop(to: crop)
+            RecognitionDiagnostics.persistTestPixelImage(
+                context: timingContext,
+                imageName: "classifier-crop-rgb",
+                width: classifierCrop.width,
+                height: classifierCrop.height,
+                bytes: Data(classifierCrop.pixels),
+                attributes: [
+                    "normalized_bbox_xyxy_top_left": [crop.x1, crop.y1, crop.x2, crop.y2],
+                    "pixel_bounds_left_top_right_bottom": cropPixels.map { [$0.left, $0.top, $0.right, $0.bottom] } as Any? ?? NSNull(),
+                    "bounds_convention": "floor_left_top_ceil_right_bottom_half_open",
+                ]
+            )
+            tensorData = image.classifierTensor(source: classifierCrop)
             let preprocessEndedAt = RecognitionTimepoint.now
             await RecognitionDiagnostics.record(
                 context: timingContext,

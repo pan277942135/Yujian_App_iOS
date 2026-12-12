@@ -42,24 +42,29 @@ enum VisionSeedBoxPOC {
         case unknown
     }
 
-    static func assetStatus(seedBox: NormalizedRect) async -> AssetStatus {
+    struct AssetStatusSnapshot: Sendable {
+        let status: AssetStatus
+        let error: VisionErrorDetails?
+    }
+
+    static func assetStatus(seedBox: NormalizedRect) async -> AssetStatusSnapshot {
         let request = GenerateIterativeSegmentationRequest(seedBox: seedBox)
         return switch await request.assetStatus {
         case .ready:
-            .ready
+            AssetStatusSnapshot(status: .ready, error: nil)
         case .notReady:
-            .notReady
+            AssetStatusSnapshot(status: .notReady, error: nil)
         case .downloading:
-            .downloading
-        case .error(_):
-            .error
+            AssetStatusSnapshot(status: .downloading, error: nil)
+        case .error(let error):
+            AssetStatusSnapshot(status: .error, error: VisionErrorDetails(error: error))
         @unknown default:
-            .unknown
+            AssetStatusSnapshot(status: .unknown, error: nil)
         }
     }
 
     static func assetStatusDescription(seedBox: NormalizedRect) async -> String {
-        await assetStatus(seedBox: seedBox).rawValue
+        await assetStatus(seedBox: seedBox).status.rawValue
     }
 
     static func apiRevisionDescription(seedBox: NormalizedRect) -> String {
@@ -105,6 +110,61 @@ enum VisionSeedBoxPOC {
             quality: quality,
             revision: revision
         )
+    }
+}
+
+struct VisionErrorDetails: Sendable {
+    let type: String
+    let domain: String
+    let code: Int
+    let localizedDescription: String
+    let userInfo: [String: String]
+    let underlying: VisionErrorDetails?
+
+    init(error: Error, depth: Int = 0) {
+        let nsError = error as NSError
+        type = String(describing: Swift.type(of: error))
+        domain = Self.sanitize(nsError.domain, maxLength: 120)
+        code = nsError.code
+        localizedDescription = Self.sanitize(nsError.localizedDescription, maxLength: 240)
+        var sanitizedUserInfo: [String: String] = [:]
+        for key in [NSLocalizedFailureReasonErrorKey, NSLocalizedRecoverySuggestionErrorKey] {
+            if let value = nsError.userInfo[key] as? String {
+                sanitizedUserInfo[key] = Self.sanitize(value, maxLength: 200)
+            }
+        }
+        userInfo = sanitizedUserInfo
+        if depth < 2, let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error {
+            self.underlying = VisionErrorDetails(error: underlying, depth: depth + 1)
+        } else {
+            underlying = nil
+        }
+    }
+
+    var dictionary: [String: Any] {
+        [
+            "type": type,
+            "domain": domain,
+            "code": code,
+            "localized_description": localizedDescription,
+            "sanitized_user_info": userInfo,
+            "underlying": underlying?.dictionary as Any? ?? NSNull(),
+        ]
+    }
+
+    private static func sanitize(_ value: String, maxLength: Int) -> String {
+        let singleLine = value.replacingOccurrences(of: "[\\r\\n\\t]+", with: " ", options: .regularExpression)
+        let noURLs = singleLine.replacingOccurrences(
+            of: "https?://[^\\s]+",
+            with: "<url>",
+            options: .regularExpression
+        )
+        let noPaths = noURLs.replacingOccurrences(
+            of: "(?<![A-Za-z0-9])/(?:[^\\s/]+/)*[^\\s]*",
+            with: "<path>",
+            options: .regularExpression
+        )
+        return String(noPaths.prefix(maxLength))
     }
 }
 #endif

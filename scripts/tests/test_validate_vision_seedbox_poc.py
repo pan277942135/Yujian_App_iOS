@@ -73,6 +73,22 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
             "vision_asset_download_status": "DOWNLOAD_COMPLETED",
             "vision_asset_download_duration_ms": 320.0,
             "vision_asset_status_after_download": "ready",
+            "vision_asset_status_after_ready_wait": "ready",
+            "vision_asset_ready_wait_outcome": "READY_AFTER_DOWNLOAD_OR_POLL",
+            "vision_asset_ready_wait_duration_ms": 0.1,
+            "vision_asset_ready_wait_max_ms": 5000,
+            "vision_asset_status_timeline": [
+                {"phase": "before_download", "status": "notReady", "elapsed_ms": 0.1, "error": None},
+                {"phase": "immediately_after_download", "status": "ready", "elapsed_ms": 1.0, "error": None},
+            ],
+            "vision_failures": [],
+            "foreground_instance_mask": {
+                "provider_id": "VNGenerateForegroundInstanceMaskRequest",
+                "api_revision": 1,
+                "status": "NO_INSTANCE_MASK_OBSERVATION",
+                "instance_count": 0,
+                "production_mask_admitted": False,
+            },
             "download_time_included_in_quality_request_duration": False,
             "quality_modes": qualities,
         }
@@ -118,6 +134,78 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "SEEDBOX_ASSET_DOWNLOAD_FAILED")
         self.assertEqual(result["quality_request_count"], 0)
+
+    def test_accepts_one_fast_probe_when_assets_remain_unready(self):
+        self.write_report(mode_status="REQUEST_FAILED")
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["status"] = "SEEDBOX_ASSET_NOT_READY_ONE_PROBE_FAILED"
+        report["vision_asset_status_after_download"] = "notReady"
+        report["vision_asset_status_after_ready_wait"] = "notReady"
+        report["vision_asset_ready_wait_outcome"] = "ASSET_NOT_READY_TIMEOUT"
+        report["vision_asset_ready_wait_duration_ms"] = 5_000
+        report["vision_asset_status_timeline"].append({
+            "phase": "ready_poll_10",
+            "status": "notReady",
+            "elapsed_ms": 5_001,
+            "error": None,
+        })
+        report["quality_modes"][1].update({"status": "SKIPPED_ASSET_NOT_READY", "duration_ms": 0})
+        report["quality_modes"][2].update({"status": "SKIPPED_ASSET_NOT_READY", "duration_ms": 0})
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        result = validate(self.root, IOS_27_RUNTIME)
+
+        self.assertEqual(result["quality_request_count"], 1)
+        self.assertEqual(result["asset_status_after_wait"], "notReady")
+
+    def test_rejects_repeated_quality_requests_while_assets_are_unready(self):
+        self.write_report(mode_status="REQUEST_FAILED")
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["status"] = "SEEDBOX_ASSET_NOT_READY_ONE_PROBE_FAILED"
+        report["vision_asset_status_after_download"] = "notReady"
+        report["vision_asset_status_after_ready_wait"] = "notReady"
+        report["vision_asset_ready_wait_outcome"] = "ASSET_NOT_READY_TIMEOUT"
+        report["vision_asset_ready_wait_duration_ms"] = 5_000
+        report["quality_modes"][1]["status"] = "REQUEST_FAILED"
+        report["quality_modes"][2]["status"] = "SKIPPED_ASSET_NOT_READY"
+        report["quality_modes"][2]["duration_ms"] = 0
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "continued after Vision assets stayed unready"):
+            validate(self.root, IOS_27_RUNTIME)
+
+    def test_accepts_foreground_instance_mask_with_real_artifacts(self):
+        self.write_report(mode_status="REQUEST_FAILED")
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        for name, width, height in (
+            ("raw-mask-foreground-instance.png", 20, 10),
+            ("restored-mask-foreground-instance.png", 30, 15),
+            ("overlay-foreground-instance.png", 30, 15),
+        ):
+            write_png(self.attempt_directory / name, width, height)
+        report["status"] = "FOREGROUND_INSTANCE_MASK_RETURNED"
+        report["foreground_instance_mask"].update({
+            "status": "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY",
+            "instance_count": 2,
+            "selected_instance_index": 1,
+            "detector_bbox_overlap_iou": 0.42,
+            "mask_width": 20,
+            "mask_height": 10,
+            "restored_width": 30,
+            "restored_height": 15,
+            "raw_mask_file": "raw-mask-foreground-instance.png",
+            "restored_mask_file": "restored-mask-foreground-instance.png",
+            "overlay_file": "overlay-foreground-instance.png",
+        })
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        result = validate(self.root, IOS_27_RUNTIME)
+
+        self.assertEqual(result["foreground_mask_return_count"], 1)
+        self.assertEqual(result["status"], "FOREGROUND_INSTANCE_MASK_RETURNED")
 
     def test_rejects_missing_mode(self):
         self.write_report()

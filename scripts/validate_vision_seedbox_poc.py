@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 import struct
@@ -81,20 +82,59 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
         raise ValueError("POC report source SHA is missing or invalid")
     if not isinstance(report.get("vision_api_revision"), str):
         raise ValueError("POC report API revision is missing")
-    for field in ("vision_asset_status_before", "vision_asset_status_after_download"):
+    for field in (
+        "vision_asset_status_before",
+        "vision_asset_status_after_download",
+        "vision_asset_status_after_ready_wait",
+    ):
         if not isinstance(report.get(field), str) or not report[field]:
             raise ValueError(f"POC report {field} is missing")
     download_status = report.get("vision_asset_download_status")
     if download_status not in {"NOT_REQUIRED_ALREADY_READY", "DOWNLOAD_COMPLETED", "DOWNLOAD_FAILED"}:
         raise ValueError("POC report asset download status is missing or invalid")
     download_duration = report.get("vision_asset_download_duration_ms")
-    if not isinstance(download_duration, (int, float)) or isinstance(download_duration, bool) or download_duration < 0:
+    if not isinstance(download_duration, (int, float)) or isinstance(download_duration, bool) or not math.isfinite(download_duration) or download_duration < 0:
         raise ValueError("POC report asset download duration is missing or invalid")
     if report.get("download_time_included_in_quality_request_duration") is not False:
         raise ValueError("asset download time must be reported separately from quality request durations")
     download_failure = report.get("vision_asset_download_failure_code")
     if download_status == "DOWNLOAD_FAILED" and not isinstance(download_failure, str):
         raise ValueError("failed asset download is missing its failure code")
+    ready_wait_duration = report.get("vision_asset_ready_wait_duration_ms")
+    if not isinstance(ready_wait_duration, (int, float)) or isinstance(ready_wait_duration, bool) or not math.isfinite(ready_wait_duration) or ready_wait_duration < 0:
+        raise ValueError("POC report asset ready wait duration is missing or invalid")
+    if ready_wait_duration > report.get("vision_asset_ready_wait_max_ms", 5_000) + 1_000:
+        raise ValueError("asset ready wait exceeded its finite timeout")
+    ready_wait_outcome = report.get("vision_asset_ready_wait_outcome")
+    if ready_wait_outcome not in {
+        "ALREADY_READY",
+        "READY_AFTER_DOWNLOAD_OR_POLL",
+        "ASSET_ERROR",
+        "WAIT_CANCELLED",
+        "ASSET_NOT_READY_TIMEOUT",
+        "NOT_RUN",
+    }:
+        raise ValueError("POC report asset ready wait outcome is missing or invalid")
+    if report.get("vision_asset_status_after_ready_wait") == "ready" and ready_wait_outcome not in {
+        "ALREADY_READY",
+        "READY_AFTER_DOWNLOAD_OR_POLL",
+    }:
+        raise ValueError("ready asset status does not match the wait outcome")
+    status_timeline = report.get("vision_asset_status_timeline")
+    if not isinstance(status_timeline, list) or not status_timeline:
+        raise ValueError("POC report asset status timeline is missing")
+    last_elapsed = -1.0
+    for entry in status_timeline:
+        if not isinstance(entry, dict) or not isinstance(entry.get("phase"), str) or not isinstance(entry.get("status"), str):
+            raise ValueError("asset status timeline contains an invalid entry")
+        elapsed = entry.get("elapsed_ms")
+        if not isinstance(elapsed, (int, float)) or isinstance(elapsed, bool) or not math.isfinite(elapsed) or elapsed < last_elapsed:
+            raise ValueError("asset status timeline elapsed time is invalid")
+        last_elapsed = elapsed
+    vision_failures = report.get("vision_failures")
+    if not isinstance(vision_failures, list) or any(not isinstance(item, dict) for item in vision_failures):
+        raise ValueError("POC report Vision failure details are invalid")
+
     modes = report.get("quality_modes")
     if not isinstance(modes, list):
         raise ValueError("POC report quality modes must be a list")
@@ -103,49 +143,108 @@ def validate(directory: Path, simulator_runtime: Optional[str]) -> dict[str, obj
         raise ValueError(f"POC report must contain Fast/Balanced/Accurate; found {sorted(by_quality)}")
 
     returned_mask_count = 0
+    quality_request_count = 0
     for quality, mode in by_quality.items():
-        if not isinstance(mode.get("duration_ms"), (int, float)) or mode["duration_ms"] < 0:
+        duration = mode.get("duration_ms")
+        if not isinstance(duration, (int, float)) or isinstance(duration, bool) or not math.isfinite(duration) or duration < 0:
             raise ValueError(f"{quality} request duration is missing or invalid")
-        if isinstance(mode.get("status"), str) and mode["status"].startswith("MASK_OUTPUT"):
+        status = mode.get("status")
+        if not isinstance(status, str) or not status:
+            raise ValueError(f"{quality} request status is missing")
+        if not status.startswith("SKIPPED_") and status != "ASSET_DOWNLOAD_FAILED":
+            quality_request_count += 1
+        elif duration != 0:
+            raise ValueError(f"{quality} skipped request must have zero duration")
+        if status.startswith("MASK_OUTPUT"):
             returned_mask_count += 1
-            for image_field, dimension_fields in (
-                ("raw_mask_file", ("mask_width", "mask_height")),
-                ("restored_mask_file", ("restored_width", "restored_height")),
-                ("overlay_file", ("restored_width", "restored_height")),
-            ):
-                filename = mode.get(image_field)
-                if not isinstance(filename, str) or Path(filename).name != filename:
-                    raise ValueError(f"{quality} mask output has an unsafe or missing filename")
-                artifact_path = report_path.parent / filename
-                if not artifact_path.is_file() or artifact_path.stat().st_size == 0:
-                    raise ValueError(f"{quality} mask artifact is missing: {filename}")
-                expected_dimensions = tuple(mode.get(field) for field in dimension_fields)
-                if png_size(artifact_path) != expected_dimensions:
-                    raise ValueError(f"{quality} mask dimensions do not match the report: {filename}")
-    if returned_mask_count and report.get("status") != "SEEDBOX_RUNTIME_MASKS_RETURNED":
-        raise ValueError("report status does not match the returned mask artifacts")
+            _validate_mask_artifacts(report_path.parent, mode, quality)
+
+    foreground = report.get("foreground_instance_mask")
+    foreground_mask_count = 0
+    foreground_status = "NOT_RUN"
+    if not isinstance(foreground, dict):
+        raise ValueError("foreground instance mask evidence is missing")
+    if foreground.get("provider_id") != "VNGenerateForegroundInstanceMaskRequest":
+        raise ValueError("foreground instance mask provider identity is invalid")
+    foreground_status = foreground.get("status")
+    if not isinstance(foreground_status, str) or not foreground_status:
+        raise ValueError("foreground instance mask status is missing")
+    if not isinstance(foreground.get("api_revision"), int) or isinstance(foreground.get("api_revision"), bool):
+        raise ValueError("foreground instance mask API revision is invalid")
+    instance_count = foreground.get("instance_count")
+    if not isinstance(instance_count, int) or isinstance(instance_count, bool) or instance_count < 0:
+        raise ValueError("foreground instance count is invalid")
+    if foreground_status.startswith("MASK_OUTPUT"):
+        foreground_mask_count = 1
+        if instance_count < 1:
+            raise ValueError("foreground mask was returned without an instance")
+        overlap = foreground.get("detector_bbox_overlap_iou")
+        if not isinstance(overlap, (int, float)) or isinstance(overlap, bool) or not math.isfinite(overlap) or overlap <= 0:
+            raise ValueError("foreground mask was not positively associated with the detector box")
+        _validate_mask_artifacts(report_path.parent, foreground, "foreground instance")
+    if foreground.get("production_mask_admitted") is not False:
+        raise ValueError("diagnostic foreground mask must not be admitted into production")
+
+    if download_status != "DOWNLOAD_FAILED" and report.get("vision_asset_status_after_ready_wait") != "ready":
+        attempted_qualities = [
+            quality for quality, mode in by_quality.items()
+            if mode.get("status") != "ASSET_DOWNLOAD_FAILED" and not str(mode.get("status", "")).startswith("SKIPPED_")
+        ]
+        if len(attempted_qualities) > 1 or any(quality != "fast" for quality in attempted_qualities):
+            raise ValueError("quality requests continued after Vision assets stayed unready")
     if download_status == "DOWNLOAD_FAILED":
-        if report.get("status") != "SEEDBOX_ASSET_DOWNLOAD_FAILED":
-            raise ValueError("report does not identify the asset download blocker")
         if any(mode.get("status") != "ASSET_DOWNLOAD_FAILED" for mode in by_quality.values()):
             raise ValueError("quality modes must be marked skipped after the asset download failed")
-    elif not returned_mask_count and report.get("status") != "THREE_QUALITY_REQUESTS_RAN_NO_MASK_CONFIRMED":
-        raise ValueError("report does not clearly state that all three requests ran without a mask")
-
-    request_count = sum(mode.get("status") != "ASSET_DOWNLOAD_FAILED" for mode in by_quality.values())
+    if foreground_mask_count and report.get("status") != "FOREGROUND_INSTANCE_MASK_RETURNED":
+        raise ValueError("report status does not identify the foreground instance mask")
+    if not foreground_mask_count and returned_mask_count and report.get("status") != "SEEDBOX_RUNTIME_MASKS_RETURNED":
+        raise ValueError("report status does not match the SeedBox mask artifacts")
+    if not foreground_mask_count and not returned_mask_count:
+        if download_status == "DOWNLOAD_FAILED":
+            if report.get("status") != "SEEDBOX_ASSET_DOWNLOAD_FAILED":
+                raise ValueError("report does not identify the asset download blocker")
+        elif report.get("vision_asset_status_after_ready_wait") != "ready":
+            expected = "SEEDBOX_ASSET_NOT_READY_ONE_PROBE_FAILED" if quality_request_count else "SEEDBOX_ASSET_NOT_READY"
+            if report.get("status") != expected:
+                raise ValueError("report does not identify the unready Vision asset state")
+        elif quality_request_count != 3 or report.get("status") != "THREE_QUALITY_REQUESTS_RAN_NO_MASK_CONFIRMED":
+            raise ValueError("ready assets without a mask must record all three quality requests")
 
     return {
         "valid": True,
         "status": report["status"],
         "attempt_id": report.get("attempt_id"),
         "photo_sha256": photo_sha,
-        "quality_request_count": request_count,
+        "quality_request_count": quality_request_count,
         "mask_return_count": returned_mask_count,
+        "foreground_mask_return_count": foreground_mask_count,
+        "foreground_instance_mask_status": foreground_status,
         "asset_download_status": download_status,
         "asset_download_duration_ms": download_duration,
+        "asset_status_after_wait": report["vision_asset_status_after_ready_wait"],
+        "asset_ready_wait_duration_ms": ready_wait_duration,
+        "asset_ready_wait_outcome": ready_wait_outcome,
+        "vision_failure_count": len(vision_failures),
         "simulator_runtime": simulator_runtime,
         "report_path": report_path.relative_to(directory).as_posix(),
     }
+
+
+def _validate_mask_artifacts(directory: Path, mode: dict, name: str) -> None:
+    for image_field, dimension_fields in (
+        ("raw_mask_file", ("mask_width", "mask_height")),
+        ("restored_mask_file", ("restored_width", "restored_height")),
+        ("overlay_file", ("restored_width", "restored_height")),
+    ):
+        filename = mode.get(image_field)
+        if not isinstance(filename, str) or Path(filename).name != filename:
+            raise ValueError(f"{name} mask output has an unsafe or missing filename")
+        artifact_path = directory / filename
+        if not artifact_path.is_file() or artifact_path.stat().st_size == 0:
+            raise ValueError(f"{name} mask artifact is missing: {filename}")
+        expected_dimensions = tuple(mode.get(field) for field in dimension_fields)
+        if png_size(artifact_path) != expected_dimensions:
+            raise ValueError(f"{name} mask dimensions do not match the report: {filename}")
 
 
 def main() -> int:

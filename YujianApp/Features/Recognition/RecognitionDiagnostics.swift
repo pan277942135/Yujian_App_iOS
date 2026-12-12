@@ -186,6 +186,71 @@ enum RecognitionDiagnostics {
 #endif
     }
 
+    static func persistTestPixelImage(
+        context: RecognitionTimingContext,
+        imageName: String,
+        width: Int,
+        height: Int,
+        bytes: Data,
+        pixelFormat: String = "RGB8",
+        attributes: [String: Any] = [:]
+    ) {
+#if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("--recognition-test-export-evidence"),
+              width > 0, height > 0,
+              imageName.utf8.allSatisfy({
+                  (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45
+              }),
+              pixelFormat == "RGB8",
+              bytes.count == width * height * 3
+        else { return }
+
+        let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let imageDirectory = documentsDirectory
+            .appendingPathComponent("RecognitionEvidence", isDirectory: true)
+            .appendingPathComponent("ValidationImages", isDirectory: true)
+            .appendingPathComponent(context.attemptID.uuidString.lowercased(), isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: imageDirectory, withIntermediateDirectories: true)
+            let filename = "\(imageName).rgb8"
+            try bytes.write(to: imageDirectory.appendingPathComponent(filename), options: .atomic)
+            let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            let imageMetadata: [String: Any] = [
+                "image_name": imageName,
+                "filename": filename,
+                "width": width,
+                "height": height,
+                "pixel_format": pixelFormat,
+                "row_stride_bytes": width * 3,
+                "sha256": digest,
+                "byte_count": bytes.count,
+                "user_photo_included": false,
+                "controlled_test_pixels_included": true,
+                "attributes": attributes,
+            ]
+            let manifestURL = imageDirectory.appendingPathComponent("pixel-image-manifest.json")
+            let previousManifest = try? Data(contentsOf: manifestURL)
+            let previousValue = previousManifest.flatMap {
+                try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
+            }
+            var images = previousValue?["images"] as? [[String: Any]] ?? []
+            images.removeAll { $0["image_name"] as? String == imageName }
+            images.append(imageMetadata)
+            let manifest: [String: Any] = [
+                "schema_version": 1,
+                "attempt_id": context.attemptID.uuidString.lowercased(),
+                "photo_sha256": context.photoSHA256,
+                "source_sha": context.sourceSHA as Any? ?? NSNull(),
+                "images": images,
+            ]
+            let encodedManifest = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+            try encodedManifest.write(to: manifestURL, options: .atomic)
+        } catch {
+            // Test-only diagnostics cannot interrupt recognition or catch persistence.
+        }
+#endif
+    }
+
     static func timingJSONLines(for context: RecognitionTimingContext) async throws -> Data {
         guard let recorder else { throw EvidenceDataError.timingUnavailable }
         return try await recorder.jsonLines(forAttemptID: context.attemptID)

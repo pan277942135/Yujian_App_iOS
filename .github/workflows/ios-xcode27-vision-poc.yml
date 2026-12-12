@@ -51,6 +51,14 @@ jobs:
           fi
       - name: Install XcodeGen
         run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+      - name: Set up cached preprocessing experiment runtimes
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-preprocessing-experiments.txt
+      - name: Install pinned preprocessing experiment runtimes
+        run: python -m pip install --disable-pip-version-check -r requirements-preprocessing-experiments.txt
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
       - name: Materialize locked CocoaPods dependency graph

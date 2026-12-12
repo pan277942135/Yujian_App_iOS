@@ -48,12 +48,28 @@ targets:
         SWIFT_VERSION: "6.0"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+  YujianAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/UnitTests
+    dependencies:
+      - target: YujianApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yujian.ai.ios.tests
+        SWIFT_VERSION: "6.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   YujianApp:
     build:
       targets:
         YujianApp: all
         YujianAppUITests: [test]
+        YujianAppTests: [test]
     test:
       targets:
+        - YujianAppTests
         - YujianAppUITests

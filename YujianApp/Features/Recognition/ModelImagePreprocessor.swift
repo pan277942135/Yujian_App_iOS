@@ -196,6 +196,10 @@ struct CanonicalRGBImage: Sendable {
     /// Produces the classifier's Pillow-compatible center-fit 224 RGB NCHW tensor.
     func classifierTensor(cropBox: NormalizedFishBox, inputSize: Int = 224) throws -> Data {
         let source = try crop(to: cropBox)
+        return classifierTensor(source: source, inputSize: inputSize)
+    }
+
+    func classifierTensor(source: Self, inputSize: Int = 224) -> Data {
         let scale = min(Double(inputSize) / Double(source.width), Double(inputSize) / Double(source.height))
         let drawWidth = max(1, Int(Double(source.width) * scale))
         let drawHeight = max(1, Int(Double(source.height) * scale))
