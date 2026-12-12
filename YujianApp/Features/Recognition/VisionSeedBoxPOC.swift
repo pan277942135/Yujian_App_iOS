@@ -113,7 +113,7 @@ enum VisionSeedBoxPOC {
     }
 }
 
-struct VisionErrorDetails: Sendable {
+final class VisionErrorDetails: Sendable {
     let type: String
     let domain: String
     let code: Int

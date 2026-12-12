@@ -24,7 +24,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yujian.ai.ios
-        PRODUCT_NAME: 渔见 AI
+        PRODUCT_NAME: YujianApp
         EXECUTABLE_NAME: YujianApp
         SWIFT_VERSION: "6.0"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
