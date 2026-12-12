@@ -122,7 +122,7 @@ final class RecognitionContractsTests: XCTestCase {
         XCTAssertNil(result.cropBox)
     }
 
-    func testWeakDetectionIsUncertainAndNeverClassifierEligible() {
+    func testWeakDetectionUsesWarningCropAndCanProceedToClassifier() {
         let detection = FishDetection(
             confidence: 0.28,
             box: NormalizedFishBox(x1: 0.2, y1: 0.2, x2: 0.8, y2: 0.8)
@@ -131,7 +131,34 @@ final class RecognitionContractsTests: XCTestCase {
         let result = FishDetectionQualityGate.assess([detection])
 
         XCTAssertEqual(result.status, .uncertain)
+        XCTAssertTrue(result.isClassifierEligible)
+        XCTAssertNotNil(result.cropBox)
+    }
+
+    func testIncompleteFishUsesWarningCropAndCanProceedToClassifier() {
+        let detection = FishDetection(
+            confidence: 0.82,
+            box: NormalizedFishBox(x1: 0.005, y1: 0.12, x2: 0.62, y2: 0.88)
+        )
+
+        let result = FishDetectionQualityGate.assess([detection])
+
+        XCTAssertEqual(result.status, .incompleteFish)
+        XCTAssertTrue(result.isClassifierEligible)
+        XCTAssertNotNil(result.cropBox)
+    }
+
+    func testTooSmallFishIsNotClassifierEligible() {
+        let detection = FishDetection(
+            confidence: 0.82,
+            box: NormalizedFishBox(x1: 0.3, y1: 0.3, x2: 0.45, y2: 0.45)
+        )
+
+        let result = FishDetectionQualityGate.assess([detection])
+
+        XCTAssertEqual(result.status, .fishTooSmall)
         XCTAssertFalse(result.isClassifierEligible)
+        XCTAssertNil(result.cropBox)
     }
 
     func testPixelCropRoundsOutwardAndStaysInsideTheImage() {

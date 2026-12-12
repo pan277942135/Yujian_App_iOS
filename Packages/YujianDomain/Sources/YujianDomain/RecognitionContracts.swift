@@ -101,7 +101,15 @@ public struct FishDetectionAssessment: Equatable, Sendable {
     public let weakDetections: [FishDetection]
     public let reason: String
 
-    public var isClassifierEligible: Bool { status == .ready && cropBox != nil }
+    public var isClassifierEligible: Bool {
+        guard cropBox != nil else { return false }
+        switch status {
+        case .ready, .uncertain, .incompleteFish:
+            return true
+        case .noFish, .multipleFish, .fishTooSmall:
+            return false
+        }
+    }
 }
 
 public enum FishDetectionQualityGate {
@@ -164,7 +172,7 @@ public enum FishDetectionQualityGate {
             return FishDetectionAssessment(
                 status: .incompleteFish,
                 primary: primary,
-                cropBox: nil,
+                cropBox: primary.box.expanded(by: cropExpandRatio),
                 strongDetections: strong,
                 weakDetections: weak,
                 reason: "primary_fish_bbox_touches_image_edge"
