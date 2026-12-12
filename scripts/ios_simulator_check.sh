@@ -72,14 +72,22 @@ printf '%s\n' "$device_id" > "$artifact_directory/simulator-device-id.txt"
 simulator_details="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; target=sys.argv[1]; print(next(runtime + " · " + device["name"] for runtime,group in d.items() for device in group if device["udid"]==target))' "$device_id")"
 printf '%s\n' "$simulator_details" > "$artifact_directory/simulator-device-runtime.txt"
 xcrun simctl boot "$device_id" 2>/dev/null || true
-simulator_app="$(xcode-select -p)/Applications/Simulator.app"
-if [[ ! -d "$simulator_app" ]]; then
-  printf 'Simulator.app not found under the selected Xcode developer directory: %s\n' \
-    "$simulator_app" >&2
-  exit 6
+simulator_app=""
+for candidate_app in \
+  "$(xcode-select -p)/Applications/Simulator.app" \
+  "/Applications/Simulator.app"; do
+  if [[ -d "$candidate_app" ]]; then
+    simulator_app="$candidate_app"
+    break
+  fi
+done
+if [[ -n "$simulator_app" ]]; then
+  printf '%s\n' "$simulator_app" > "$artifact_directory/simulator-app-path.txt"
+  open -a "$simulator_app" --args -CurrentDeviceUDID "$device_id"
+else
+  printf 'Simulator.app is not installed at the standard Xcode paths; continuing with the booted device through simctl.\n' \
+    | tee "$artifact_directory/simulator-app-path.txt"
 fi
-printf '%s\n' "$simulator_app" > "$artifact_directory/simulator-app-path.txt"
-open -a "$simulator_app" --args -CurrentDeviceUDID "$device_id"
 xcrun simctl bootstatus "$device_id" -b
 
 rm -rf "$artifact_directory/YujianApp.xcresult"
