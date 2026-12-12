@@ -46,6 +46,8 @@ The Android `main` ref advanced during this same execution to `62db4ad90051359ef
 
 The Android `main` ref was rechecked again at `e8b05e5bf2bd95bdae74bba3d816eb68aefeaf0c` (2026-12-12). It advanced from `62db4ad...` through design and documentation commits only. The isolated R1.2 diagnostic branch merged this latest `main` and records the new Main SHA; Android `main` remains untouched by this task. The iOS `main` ref remains `ee948fa794ff6073a117d1614774298ef7e8e8aa` at this recheck.
 
+The Android `main` ref was rechecked at `ff46dd97464e03e78b6930fdc8c2dcbd2c32fb2d` during R1.2 validation. Changes since `e8b05e5...` are limited to `harness/PHASE_TASK_STATE_MACHINE.yaml` and `harness/UNIFIED_CONTRACT_REGISTRY.yaml`; no application, recognition runtime, model, Gradle or workflow files changed. The R1.2 runtime evidence records `ff46dd9...` as the current Android Main and `e8b05e5...` as the unchanged recognition-runtime source base. The iOS `main` ref remains `ee948fa794ff6073a117d1614774298ef7e8e8aa` at this recheck.
+
 ## Backend audit
 
 Backend docs `PROJECT_GUIDE.md`, `CURRENT_ARCHITECTURE.md`, `MODEL_PUBLISH_RUNBOOK.md`, and the actual API routers were reviewed at the locked backend commit. The iOS client should use `GET /api/v1/fish/species` and `GET /api/v1/fish/species/{species_id}/detail` for published fish knowledge. Account login is `POST /api/v1/auth/login`. Catch photos use authenticated `POST /api/v1/catches/upload-image`, then authenticated `POST /api/v1/catches`. Catch create includes `client_record_id`, and the API provides `GET /api/v1/catches/by-client-record/{client_record_id}` for retry and readback. `GET /api/v1/catches` and `/statistics` support the archive.

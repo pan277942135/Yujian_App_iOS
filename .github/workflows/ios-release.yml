@@ -69,6 +69,12 @@ jobs:
             --runtime-directory "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0"
       - name: Install locked iOS inference runtimes
         run: pod install --deployment --project-directory=.
+      - name: Align generated Pods targets with the iOS deployment minimum
+        run: |
+          python3 scripts/adjust_pods_deployment_target.py \
+            --pods-project Pods/Pods.xcodeproj/project.pbxproj \
+            --app-project-config project.yml \
+            | tee artifacts/pods-deployment-target-adjustment.json
       - name: Record device signing and build preflight
         shell: bash
         run: |
@@ -242,6 +248,7 @@ jobs:
             artifacts/runner-architecture.txt
             artifacts/runtime-cache-key.json
             artifacts/runtime-cache-manifest.json
+            artifacts/pods-deployment-target-adjustment.json
             artifacts/device-preflight.json
             artifacts/device-build-settings.txt
             artifacts/device-build.log
