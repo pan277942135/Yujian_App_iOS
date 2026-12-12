@@ -127,9 +127,19 @@ if [[ "${YUJIAN_EXPECT_VISION_POC:-0}" == "1" ]]; then
     | tee "$artifact_directory/vision-seedbox-poc-validation.json"
 fi
 
-app_path="$derived_data_directory/Build/Products/Debug-iphonesimulator/YujianApp.app"
-if [[ ! -d "$app_path" ]]; then
-  printf 'Simulator app product not found: %s\n' "$app_path" >&2
+app_product_directory="$derived_data_directory/Build/Products/Debug-iphonesimulator"
+app_path=""
+for candidate_app in "$app_product_directory"/*.app; do
+  [[ -d "$candidate_app" ]] || continue
+  candidate_bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$candidate_app/Info.plist" 2>/dev/null || true)"
+  if [[ "$candidate_bundle_id" == "com.yujian.ai.ios" ]]; then
+    app_path="$candidate_app"
+    break
+  fi
+done
+if [[ -z "$app_path" ]]; then
+  printf 'Simulator app product with bundle ID com.yujian.ai.ios not found in: %s\n' \
+    "$app_product_directory" >&2
   exit 3
 fi
 ditto "$app_path" "$artifact_directory/YujianApp-Simulator.app"
