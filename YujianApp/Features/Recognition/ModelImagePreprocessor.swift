@@ -193,17 +193,15 @@ struct CanonicalRGBImage: Sendable {
         return (values.withUnsafeBytes { Data($0) }, scale, drawWidth, drawHeight)
     }
 
-    /// Produces the classifier's center-fit 224 RGB NCHW tensor. The iOS resampler
-    /// follows Core Graphics' filtered draw behavior; pixel parity remains an open gate.
+    /// Produces the classifier's Pillow-compatible center-fit 224 RGB NCHW tensor.
     func classifierTensor(cropBox: NormalizedFishBox, inputSize: Int = 224) throws -> Data {
         let source = try crop(to: cropBox)
-        let scale = min(Float(inputSize) / Float(source.width), Float(inputSize) / Float(source.height))
-        let drawWidth = Float(source.width) * scale
-        let drawHeight = Float(source.height) * scale
-        let left = (Float(inputSize) - drawWidth) / 2
-        let top = (Float(inputSize) - drawHeight) / 2
-        let right = left + drawWidth
-        let bottom = top + drawHeight
+        let scale = min(Double(inputSize) / Double(source.width), Double(inputSize) / Double(source.height))
+        let drawWidth = max(1, Int(Double(source.width) * scale))
+        let drawHeight = max(1, Int(Double(source.height) * scale))
+        let resized = source.pillowBilinearResized(width: drawWidth, height: drawHeight)
+        let left = (inputSize - drawWidth) / 2
+        let top = (inputSize - drawHeight) / 2
 
         let means: [Float] = [0.485, 0.456, 0.406]
         let standardDeviations: [Float] = [0.229, 0.224, 0.225]
@@ -212,44 +210,22 @@ struct CanonicalRGBImage: Sendable {
         var values = [Float](repeating: 0, count: planeSize * 3)
 
         for y in 0..<inputSize {
-            let coverageY = max(0, min(Float(y + 1), bottom) - max(Float(y), top))
             for x in 0..<inputSize {
-                let coverageX = max(0, min(Float(x + 1), right) - max(Float(x), left))
-                let coverage = coverageX * coverageY
-                let sourceX = ((Float(x) + 0.5 - left) / scale) - 0.5
-                let sourceY = ((Float(y) + 0.5 - top) / scale) - 0.5
                 let targetPixel = y * inputSize + x
+                let isImagePixel = x >= left && x < left + drawWidth && y >= top && y < top + drawHeight
+                let sourcePixel = isImagePixel
+                    ? ((y - top) * drawWidth + (x - left)) * 3
+                    : 0
                 for channel in 0..<3 {
-                    let sampled = coverage > 0
-                        ? sampleBilinear(source, x: sourceX, y: sourceY, channel: channel)
+                    let canvasByte = isImagePixel
+                        ? Float(resized.pixels[sourcePixel + channel])
                         : padding[channel]
-                    let canvasByte = ((sampled * coverage) + (padding[channel] * (1 - coverage)))
-                        .rounded(.toNearestOrAwayFromZero)
-                        .clamped(to: 0...255)
                     values[channel * planeSize + targetPixel] =
-                        (canvasByte / 255 - means[channel]) / standardDeviations[channel]
+                        (canvasByte / 255.0 - means[channel]) / standardDeviations[channel]
                 }
             }
         }
         return values.withUnsafeBytes { Data($0) }
-    }
-
-    private func sampleBilinear(_ image: Self, x: Float, y: Float, channel: Int) -> Float {
-        let clampedX = x.clamped(to: 0...Float(image.width - 1))
-        let clampedY = y.clamped(to: 0...Float(image.height - 1))
-        let x0 = Int(floor(clampedX))
-        let y0 = Int(floor(clampedY))
-        let x1 = min(x0 + 1, image.width - 1)
-        let y1 = min(y0 + 1, image.height - 1)
-        let fx = clampedX - Float(x0)
-        let fy = clampedY - Float(y0)
-        let p00 = Float(image.pixels[(y0 * image.width + x0) * 3 + channel])
-        let p10 = Float(image.pixels[(y0 * image.width + x1) * 3 + channel])
-        let p01 = Float(image.pixels[(y1 * image.width + x0) * 3 + channel])
-        let p11 = Float(image.pixels[(y1 * image.width + x1) * 3 + channel])
-        let top = p00 + (p10 - p00) * fx
-        let bottom = p01 + (p11 - p01) * fx
-        return top + (bottom - top) * fy
     }
 
     private func coefficients(inputSize: Int, outputSize: Int) -> PillowCoefficients {
