@@ -56,7 +56,15 @@ jobs:
         run: python3 scripts/materialize_podfile_lock.py "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0"
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
-      - name: Install iOS inference runtimes
+      - name: Refresh local Runtime spec checksums
+        run: pod install --project-directory=.
+      - name: Validate frozen Pod graph and local Runtime identity
+        run: |
+          python3 scripts/validate_materialized_podfile_lock.py \
+            --template Podfile.lock.template \
+            --lockfile Podfile.lock \
+            --runtime-directory "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0"
+      - name: Install locked iOS inference runtimes
         run: pod install --deployment --project-directory=.
       - name: Record device signing and build preflight
         shell: bash
