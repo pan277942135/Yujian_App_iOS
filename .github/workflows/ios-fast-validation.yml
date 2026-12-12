@@ -65,6 +65,13 @@ jobs:
           legacy_fingerprint="$(python3 -c 'import json; print(json.load(open("artifacts/runtime-cache-key.json"))["legacy_fingerprint"])')"
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
           echo "legacy_fingerprint=$legacy_fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore exact-source Simulator DerivedData
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/yujian-ios-derived-data
+          key: ios-derived-data-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ios-derived-data-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.sha }}-
       - name: Restore validated ONNX Runtime cache
         id: runtime-cache
         uses: actions/cache/restore@v4
@@ -89,6 +96,12 @@ jobs:
           YUJIAN_ALLOW_MODEL_REFERENCE_PARITY_FAILURE: "1"
           YUJIAN_SKIP_GENERIC_SIMULATOR_BUILD: "1"
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
+      - name: Save successful Simulator DerivedData
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/yujian-ios-derived-data
+          key: ios-derived-data-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload fast validation evidence
         if: always()
         uses: actions/upload-artifact@v4
