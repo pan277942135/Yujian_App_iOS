@@ -72,7 +72,14 @@ printf '%s\n' "$device_id" > "$artifact_directory/simulator-device-id.txt"
 simulator_details="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; target=sys.argv[1]; print(next(runtime + " · " + device["name"] for runtime,group in d.items() for device in group if device["udid"]==target))' "$device_id")"
 printf '%s\n' "$simulator_details" > "$artifact_directory/simulator-device-runtime.txt"
 xcrun simctl boot "$device_id" 2>/dev/null || true
-open -a Simulator --args -CurrentDeviceUDID "$device_id"
+simulator_app="$(xcode-select -p)/Applications/Simulator.app"
+if [[ ! -d "$simulator_app" ]]; then
+  printf 'Simulator.app not found under the selected Xcode developer directory: %s\n' \
+    "$simulator_app" >&2
+  exit 6
+fi
+printf '%s\n' "$simulator_app" > "$artifact_directory/simulator-app-path.txt"
+open -a "$simulator_app" --args -CurrentDeviceUDID "$device_id"
 xcrun simctl bootstatus "$device_id" -b
 
 rm -rf "$artifact_directory/YujianApp.xcresult"
