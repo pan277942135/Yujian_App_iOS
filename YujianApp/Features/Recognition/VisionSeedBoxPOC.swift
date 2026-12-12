@@ -131,6 +131,7 @@ enum VisionSeedBoxPOC {
         let revision = request.revision
         try Task.checkCancellation()
         let observation = try await request.perform(on: image)
+        try Task.checkCancellation()
         return VisionSeedBoxPOCResult(
             observation: observation,
             quality: quality,

@@ -588,6 +588,11 @@ enum VisionSeedBoxPOCRunner {
         detectorBox: NormalizedFishBox,
         directory: URL
     ) async -> VisionForegroundInstanceEvidence {
+        let gate = ForegroundVisionRequestGate.shared
+        guard await gate.begin() else { return .unresolvedPriorRequest }
+        let (stream, continuation) = AsyncStream<ForegroundInstanceQueryResult>.makeStream(
+            bufferingPolicy: .bufferingNewest(1)
+        )
         let requestTask = Task.detached(priority: .userInitiated) {
             let request = VNGenerateForegroundInstanceMaskRequest()
             request.revision = VNGenerateForegroundInstanceMaskRequestRevision1
@@ -601,6 +606,7 @@ enum VisionSeedBoxPOCRunner {
             do {
                 try Task.checkCancellation()
                 try requestHandler.perform([request])
+                try Task.checkCancellation()
             } catch {
                 return VisionForegroundInstanceEvidence(
                     status: "REQUEST_FAILED",
@@ -676,6 +682,7 @@ enum VisionSeedBoxPOCRunner {
             var selected: (index: Int, buffer: CVPixelBuffer, overlapIoU: Double)?
             do {
                 for instanceIndex in instances {
+                    try Task.checkCancellation()
                     let maskBuffer = try observation.generateScaledMaskForImage(
                         forInstances: IndexSet(integer: instanceIndex),
                         from: requestHandler
@@ -725,6 +732,7 @@ enum VisionSeedBoxPOCRunner {
 
             let artifactStartedAt = RecognitionTimepoint.now
             do {
+                try Task.checkCancellation()
                 let artifact = try writeMaskArtifacts(
                     maskPixelBuffer: selected.buffer,
                     originalImage: image,
@@ -732,6 +740,12 @@ enum VisionSeedBoxPOCRunner {
                     artifactPrefix: "foreground-instance",
                     directory: directory
                 )
+                if Task.isCancelled {
+                    for path in [artifact.rawMaskFile, artifact.restoredMaskFile, artifact.overlayFile] {
+                        try? FileManager.default.removeItem(at: directory.appendingPathComponent(path))
+                    }
+                    return .cancelled
+                }
                 return VisionForegroundInstanceEvidence(
                     status: "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY",
                     apiRevision: request.revision,
@@ -761,10 +775,29 @@ enum VisionSeedBoxPOCRunner {
                 )
             }
         }
-        return await withTaskCancellationHandler {
-            await requestTask.value
+        _ = Task.detached(priority: .utility) {
+            let evidence = await requestTask.value
+            await gate.finish()
+            _ = continuation.yield(.completed(evidence))
+        }
+        let outcomeTask = Task {
+            var iterator = stream.makeAsyncIterator()
+            return await iterator.next() ?? .cancelled
+        }
+        let outcome = await withTaskCancellationHandler {
+            await outcomeTask.value
         } onCancel: {
+            _ = continuation.yield(.cancelled)
             requestTask.cancel()
+            removeForegroundInstanceArtifacts(in: directory)
+            outcomeTask.cancel()
+        }
+        outcomeTask.cancel()
+        continuation.finish()
+        if Task.isCancelled { return .cancelled }
+        switch outcome {
+        case .completed(let evidence): return evidence
+        case .cancelled: return .cancelled
         }
     }
 
@@ -970,6 +1003,13 @@ enum VisionSeedBoxPOCRunner {
         )
         await RecognitionDiagnostics.recordSkipped(context: context, modelVersion: modelVersion, stage: .visionSegmentation, reason: reason)
         await RecognitionDiagnostics.recordSkipped(context: context, modelVersion: modelVersion, stage: .maskOutputReady, reason: reason)
+    }
+
+    private static func removeForegroundInstanceArtifacts(in directory: URL) {
+        guard let paths = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+        for path in paths where path.contains("foreground-instance") {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(path))
+        }
     }
 
     private static func hardwareModel() -> String {
@@ -1302,6 +1342,27 @@ private actor VisionAssetStatusQueryGate {
     }
 }
 
+private enum ForegroundInstanceQueryResult: Sendable {
+    case completed(VisionForegroundInstanceEvidence)
+    case cancelled
+}
+
+private actor ForegroundVisionRequestGate {
+    static let shared = ForegroundVisionRequestGate()
+
+    private var hasUnresolvedRequest = false
+
+    func begin() -> Bool {
+        guard !hasUnresolvedRequest else { return false }
+        hasUnresolvedRequest = true
+        return true
+    }
+
+    func finish() {
+        hasUnresolvedRequest = false
+    }
+}
+
 private struct VisionSeedBoxMaskArtifact: Sendable {
     let rawWidth: Int
     let rawHeight: Int
@@ -1346,6 +1407,27 @@ private struct VisionForegroundInstanceEvidence: Sendable {
             detectorBoxOverlapIoU: nil,
             artifact: nil,
             error: nil,
+            requestStartedAt: nil,
+            requestEndedAt: nil,
+            artifactStartedAt: nil,
+            artifactEndedAt: nil
+        )
+    }
+
+    static var unresolvedPriorRequest: Self {
+        let error = NSError(
+            domain: "Yujian.VisionForegroundInstance",
+            code: 2,
+            userInfo: [NSLocalizedDescriptionKey: "A prior synchronous Vision foreground request has not returned."]
+        )
+        return Self(
+            status: "PRIOR_REQUEST_UNRESOLVED",
+            apiRevision: VNGenerateForegroundInstanceMaskRequestRevision1,
+            instanceCount: 0,
+            selectedInstanceIndex: nil,
+            detectorBoxOverlapIoU: nil,
+            artifact: nil,
+            error: VisionErrorDetails(error: error),
             requestStartedAt: nil,
             requestEndedAt: nil,
             artifactStartedAt: nil,
