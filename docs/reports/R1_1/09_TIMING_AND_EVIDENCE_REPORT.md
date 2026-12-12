@@ -21,3 +21,8 @@ Job [150513067173](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/4
 - The comparison report is separate: valid evidence packaging does not convert the parity failure into a pass.
 
 The Simulator run is not physical-device memory, thermal, or rendering evidence. See [13_EVIDENCE_INDEX.md](13_EVIDENCE_INDEX.md) for source and job links.
+
+## Latest R1.1 reruns
+
+- Xcode 16 run [48951955515](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48951955515) passed the five UI tests and Evidence ZIP validation: 34 timing records, 12 memory samples, 15 classifier logits, one detector result, and confirmed saved-species readback `bighead_carp`. The ZIP omitted the original photo. The job then failed only at the frozen parity gate.
+- Xcode 27 run [48952041649](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48952041649) passed the UI suite and both validators. Its Evidence ZIP had 37 timing records, 23 memory samples, 15 logits, one detection, and no original photo. The separate POC JSON was valid and records three failed quality requests with no mask; these timings are simulator-only.

@@ -5,6 +5,7 @@
 ## Evidence boundary
 
 - iOS Simulator source: `82d122a3a012590e9d3b1f49152b6b2b2608762a`; L2 job [150513067173](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48937134712/job/150513067173) passed build, five UI tests, real-model inference, and Evidence ZIP validation before strict parity rejected the candidate.
+- Latest Xcode 16 regression: run [48951955515](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48951955515), source `99a5c44` plus report-only `e730036`; all five UI tests and Evidence ZIP validation passed, then the same frozen numeric and ordered Top-3 parity gate failed. No thresholds were relaxed.
 - Android source: `pan277942135/Yujian_App_Aistudio` Main `a0bf3eb481e988f2977f41f484a22c77470d0c0c`.
 - Android CI [48724234591](https://github.com/pan277942135/Yujian_App_Aistudio/actions/runs/48724234591) passed build, package, and unit checks. Android Runtime and API 36 emulator jobs were skipped.
 - The numeric comparison below is iOS Runtime versus the pinned Python model reference. It is not Android Runtime parity.
