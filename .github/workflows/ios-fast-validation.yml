@@ -66,6 +66,7 @@ jobs:
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
           echo "legacy_fingerprint=$legacy_fingerprint" >> "$GITHUB_OUTPUT"
       - name: Restore exact-source Simulator DerivedData
+        id: derived-data
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/yujian-ios-derived-data
@@ -95,6 +96,8 @@ jobs:
         env:
           YUJIAN_ALLOW_MODEL_REFERENCE_PARITY_FAILURE: "1"
           YUJIAN_SKIP_GENERIC_SIMULATOR_BUILD: "1"
+          YUJIAN_DERIVED_DATA_CACHE_MATCHED_KEY: ${{ steps.derived-data.outputs.cache-matched-key }}
+          YUJIAN_DERIVED_DATA_CACHE_KEY_PREFIX: ios-derived-data-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.sha }}-
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
       - name: Save successful Simulator DerivedData
         if: success()
