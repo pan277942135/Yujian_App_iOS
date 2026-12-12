@@ -112,7 +112,41 @@ fi
   python3 -m py_compile scripts/validate_recognition_evidence.py scripts/run_preprocessing_experiments.py
   finish_phase
   begin_phase yujian_domain_tests
-  swift test --package-path Packages/YujianDomain
+  domain_cache_hit="${YUJIAN_SWIFT_DOMAIN_BUILD_CACHE_HIT:-false}"
+  domain_test_log="$artifact_directory/yujian-domain-tests.log"
+  if [[ "$domain_cache_hit" == "true" ]]; then
+    if swift test --skip-build --package-path Packages/YujianDomain 2>&1 | tee "$domain_test_log"; then
+      domain_test_status="HIT_TEST_WITHOUT_BUILD"
+      domain_test_command="swift test --skip-build"
+    else
+      printf 'Exact-source Swift Domain cache was incomplete; falling back to a full build and test.\n' \
+        | tee "$domain_test_log"
+      swift test --package-path Packages/YujianDomain 2>&1 | tee -a "$domain_test_log"
+      domain_test_status="HIT_FALLBACK_BUILD_AND_TEST"
+      domain_test_command="swift test (fallback after --skip-build failed)"
+    fi
+  else
+    swift test --package-path Packages/YujianDomain 2>&1 | tee "$domain_test_log"
+    domain_test_status="MISS_BUILD_AND_TEST"
+    domain_test_command="swift test"
+  fi
+  python3 - "$artifact_directory/swift-domain-test-run.json" "$source_sha" \
+    "$domain_cache_hit" "$domain_test_status" "$domain_test_command" <<'PY'
+import json
+import sys
+
+path, source_sha, cache_hit, status, command = sys.argv[1:]
+payload = {
+    "source_sha": source_sha,
+    "exact_source_cache_hit": cache_hit == "true",
+    "status": status,
+    "command": command,
+    "test_scope": "Packages/YujianDomain Swift package tests; executed on every run",
+}
+with open(path, "w", encoding="utf-8") as output:
+    json.dump(payload, output, indent=2)
+    output.write("\n")
+PY
   finish_phase
 )
 

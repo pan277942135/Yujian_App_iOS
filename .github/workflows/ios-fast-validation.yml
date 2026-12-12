@@ -138,13 +138,54 @@ jobs:
         with:
           path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
           key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Compute Swift Domain build cache identity
+        id: domain-key
+        run: |
+          set -euo pipefail
+          toolchain_fingerprint="$(swift --version | shasum -a 256 | awk '{print $1}')"
+          fingerprint="$(printf '%s\n%s\n' "$GITHUB_SHA" "$toolchain_fingerprint" | shasum -a 256 | awk '{print $1}')"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore exact-source Swift Domain test build cache
+        id: domain-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/YujianDomain/.build
+          key: ios-yujian-domain-${{ runner.os }}-${{ runner.arch }}-${{ steps.domain-key.outputs.fingerprint }}-${{ github.sha }}
+      - name: Record Swift Domain build cache status
+        env:
+          CACHE_KEY: ios-yujian-domain-${{ runner.os }}-${{ runner.arch }}-${{ steps.domain-key.outputs.fingerprint }}-${{ github.sha }}
+          CACHE_HIT: ${{ steps.domain-cache.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.domain-cache.outputs.cache-matched-key }}
+        run: |
+          mkdir -p artifacts
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = {
+              "source_sha": os.environ["GITHUB_SHA"],
+              "key": os.environ["CACHE_KEY"],
+              "exact_cache_hit": os.environ.get("CACHE_HIT") == "true",
+              "matched_key": os.environ.get("CACHE_MATCHED_KEY") or None,
+              "toolchain_fingerprint": os.environ["CACHE_KEY"].split("-")[-2],
+          }
+          Path("artifacts/swift-domain-cache-status.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
       - name: Run app build and Simulator regression
         env:
           YUJIAN_ALLOW_MODEL_REFERENCE_PARITY_FAILURE: "1"
           YUJIAN_SKIP_GENERIC_SIMULATOR_BUILD: "1"
+          YUJIAN_SWIFT_DOMAIN_BUILD_CACHE_HIT: ${{ steps.domain-cache.outputs.cache-hit }}
           YUJIAN_DERIVED_DATA_CACHE_MATCHED_KEY: ${{ steps.derived-data.outputs.cache-matched-key }}
           YUJIAN_DERIVED_DATA_CACHE_KEY_PREFIX: ios-derived-data-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.sha }}-
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
+      - name: Save successful Swift Domain test build cache
+        if: ${{ success() && github.event_name != 'pull_request' && steps.domain-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: Packages/YujianDomain/.build
+          key: ios-yujian-domain-${{ runner.os }}-${{ runner.arch }}-${{ steps.domain-key.outputs.fingerprint }}-${{ github.sha }}
       - name: Save validated CocoaPods download and spec cache
         if: ${{ success() && github.event_name != 'pull_request' && steps.cocoapods-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
