@@ -31,7 +31,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   onnxruntime-c: 8392ac1a8245c44cf390c88afeb70eb7b2d9e9e7
-  onnxruntime-objc: a11e763f94751ce2ec2f92e88b53b119187f4410
+  onnxruntime-objc: bb6d98c6caa5d9ab97c2feebbfb2f738a1a733e6
   TensorFlowLiteC: eac6d689a8d391d1b202dc59e3d9165ba64aaf73
   TensorFlowLiteSwift: 723fe42222815e72490c79feeff05305530de393
 

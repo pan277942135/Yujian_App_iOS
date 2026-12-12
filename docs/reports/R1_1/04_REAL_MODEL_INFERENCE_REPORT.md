@@ -17,7 +17,7 @@ The machine-readable output is [04_python_model_reference_yellow_catfish.json](0
 
 ## iOS Simulator
 
-The committed XCUITest passes this CC BY 3.0 image through the app fixture handoff, production ONNX/TFLite adapters, single-fish gate, editable catch form, local persistence/readback, relaunch, and Evidence export. It does not substitute model outputs. Run 48905851254 failed before Simulator launch; the local compile fix requires a new macOS run.
+The committed XCUITest passes this CC BY 3.0 image through the app fixture handoff, production ONNX/TFLite adapters, single-fish gate, editable catch form, local persistence/readback, relaunch, and Evidence export. It does not substitute model outputs. Runs 48905851254 and 48917456960 stopped before Simulator launch, first on Swift actor isolation and then on the stale Podfile lock checksum. The fixes require a new macOS run.
 
 ## Fixture authorization
 

@@ -33,4 +33,11 @@ The most recent verified pre-R1.1 L2 run is [48794223909](https://github.com/pan
 - The app build failed at 01:52:54 UTC before Simulator boot or UI tests. Swift 6 rejected `UIDevice.current.systemVersion` and `.model` in nonisolated `RecognitionEvidenceExporter.environmentIdentity()`.
 - The run artifact `ios-ci-d9b8670dea312cae2d43765785b4c5b35dd75062` includes the build log, cache identity and verified cache manifest. It contains no Simulator result bundle.
 
-The actor-isolation fix is present in the local working tree. A new macOS run is required before claiming app compilation, Simulator inference or cache reuse. The cache warm-repeat timing and P95 remain unmeasured.
+## Cache migration and lockfile retry
+
+- Run: [48917456960](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917456960), source `87b20bc09025b29f247d08c64d28bad23b6ab326`.
+- Runtime cache restore used the previous verified cache, validated every manifest file, and reported `HIT_REKEYED` in about 0.4s. It promoted and saved the new fingerprint, avoiding another cold Runtime build.
+- The Simulator workflow then stopped at `pod install --deployment` before Swift compilation: the lock template had ONNX Runtime ObjC spec checksum `a11e763f…`, while the cached generated podspec resolved to `bb6d98c6…`.
+- The lock template and its materialization test now pin the checksum observed in the CI failure. The next run must validate the corrected lock, Swift actor fix, and Simulator test path.
+
+The cache warm-repeat timing and P95 remain unmeasured. Neither run has reached Simulator boot or UI tests.

@@ -7,6 +7,16 @@
     "mode": "built",
     "valid": true
   },
+  "cache_validation_history": [
+    {
+      "workflow_run": "https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48917456960",
+      "source_sha": "87b20bc09025b29f247d08c64d28bad23b6ab326",
+      "result": "HIT_REKEYED",
+      "cache_key": "onnxruntime-ios-54af9c0d584679400ccd2f255948b61ee1206d77f5faaac3fc7334f5b7065108",
+      "validation": "Legacy cache manifest and all 84 cached files verified; cache was promoted and saved.",
+      "elapsed_seconds": 0.4
+    }
+  ],
   "cache_key_identity": {
     "build_script_sha256": "e0b3c3aac12930276f0513620f6c339914e99fa36912ceb35977429c13abcfed",
     "build_settings_sha256": "6737c2c62d67305234e661b515fb2d2edad49335dddbe799b00a3a1574df0e63",

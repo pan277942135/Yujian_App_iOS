@@ -55,6 +55,7 @@ class RuntimeCacheKeyTests(unittest.TestCase):
         resolved_runtime_path = str(runtime_path.resolve())
         self.assertIn(f"{resolved_runtime_path}/onnxruntime-c", materialized)
         self.assertIn(f"{resolved_runtime_path}/onnxruntime-objc", materialized)
+        self.assertIn("onnxruntime-objc: bb6d98c6caa5d9ab97c2feebbfb2f738a1a733e6", materialized)
         self.assertNotIn("__YUJIAN_ORT_PODS_DIR__", materialized)
 
 
