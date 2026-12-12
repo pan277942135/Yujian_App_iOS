@@ -121,6 +121,7 @@ final class LaunchFlowTests: XCTestCase {
             NSPredicate(format: "label IN %@", correctionCandidates)
         ).firstMatch
         XCTAssertTrue(alternateOption.waitForExistence(timeout: 10), "No alternate species option was exposed by the picker.")
+        let alternateSpeciesName = alternateOption.label
         alternateOption.tap()
         XCTAssertTrue(app.staticTexts["recognition-correction-status"].waitForExistence(timeout: 5))
         addScreenshot("editable-recognition-result-form", from: app)
@@ -173,7 +174,7 @@ final class LaunchFlowTests: XCTestCase {
             searchField.tap()
             searchField.typeText(storyToken)
         }
-        let confirmedCatch = app.staticTexts[alternateSpecies!].firstMatch
+        let confirmedCatch = app.staticTexts[alternateSpeciesName].firstMatch
         XCTAssertTrue(confirmedCatch.waitForExistence(timeout: 10), "The saved candidate was not present in the catch archive.")
         confirmedCatch.tap()
 
@@ -202,8 +203,8 @@ final class LaunchFlowTests: XCTestCase {
             relaunchedSearchField.tap()
             relaunchedSearchField.typeText(storyToken)
         }
-        XCTAssertTrue(app.staticTexts[alternateSpecies!].waitForExistence(timeout: 10))
-        app.staticTexts[alternateSpecies!].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts[alternateSpeciesName].waitForExistence(timeout: 10))
+        app.staticTexts[alternateSpeciesName].firstMatch.tap()
         XCTAssertTrue(app.staticTexts[storyToken].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", predictedSpeciesName)).firstMatch.exists)
     }
