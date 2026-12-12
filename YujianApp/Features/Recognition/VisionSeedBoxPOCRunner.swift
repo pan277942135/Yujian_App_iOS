@@ -956,14 +956,14 @@ enum VisionSeedBoxPOCRunner {
     private static func assetStatusSnapshot(from result: AssetStatusQueryResult) -> VisionSeedBoxPOC.AssetStatusSnapshot {
         switch result {
         case .snapshot(let snapshot, _):
-            snapshot
+            return snapshot
         case .timedOut(durationMilliseconds: let duration, queryStarted: let queryStarted):
             let error = NSError(
                 domain: "Yujian.VisionAssetStatusQuery",
                 code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "Vision asset status query exceeded its monotonic deadline or an earlier query is still unresolved."]
             )
-            VisionSeedBoxPOC.AssetStatusSnapshot(
+            return VisionSeedBoxPOC.AssetStatusSnapshot(
                 status: .unknown,
                 error: VisionErrorDetails(error: error),
                 queryState: .timedOut,
@@ -971,7 +971,7 @@ enum VisionSeedBoxPOCRunner {
                 queryStarted: queryStarted
             )
         case .cancelled(durationMilliseconds: let duration, queryStarted: let queryStarted):
-            VisionSeedBoxPOC.AssetStatusSnapshot(
+            return VisionSeedBoxPOC.AssetStatusSnapshot(
                 status: .unknown,
                 error: nil,
                 queryState: .cancelled,
