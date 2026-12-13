@@ -11,6 +11,8 @@ struct VisionKitSubjectLiftCandidate {
     let index: Int
     let subject: ImageAnalysisInteraction.Subject
     let evidence: VisionKitSubjectEvidence
+    let sourceImagePixelWidth: Int
+    let sourceImagePixelHeight: Int
 }
 
 @available(iOS 17.0, *)
@@ -28,6 +30,7 @@ struct VisionKitSubjectLiftOutput {
     let image: UIImage
     let pngData: Data
     let alpha: VisionKitAlphaStatistics
+    let restoration: VisionKitAlphaMaskRestorationResult
     let imageForDurationMilliseconds: Double
     let pngEncodingDurationMilliseconds: Double
     let alphaAnalysisDurationMilliseconds: Double
@@ -78,10 +81,19 @@ enum VisionKitSubjectLiftProvider {
             if left.width != right.width { return left.width < right.width }
             return left.height < right.height
         }
-        let imageRect = aspectFitRect(image.size, in: imageViewSize)
+        let imageRect = VisionKitSubjectCoordinateMapper.aspectFitRect(imageSize: image.size, in: imageViewSize)
+        let encodedWidth = photo.pixelWidth ?? image.cgImage?.width ?? 0
+        let encodedHeight = photo.pixelHeight ?? image.cgImage?.height ?? 0
+        let uprightSize = FishMaskCoordinateMapper.uprightPixelSize(
+            encodedWidth: encodedWidth,
+            encodedHeight: encodedHeight,
+            exifOrientation: photo.exifOrientation ?? 1
+        )
+        let sourceWidth = uprightSize?.width ?? 0
+        let sourceHeight = uprightSize?.height ?? 0
         let candidates = orderedSubjects.enumerated().map { index, subject in
             let bounds = subject.bounds
-            let normalized = normalizedImageRect(bounds, contentRect: imageRect)
+            let normalized = VisionKitSubjectCoordinateMapper.normalizedPhotoRect(subjectBounds: bounds, imageContentRect: imageRect)
             let record = VisionKitSubjectEvidence(
                 index: index,
                 semanticType: "NOT_EXPOSED_BY_PUBLIC_API",
@@ -92,7 +104,13 @@ enum VisionKitSubjectLiftProvider {
                 imageViewSizePoints: sizeEvidence(imageViewSize),
                 imageContentRectViewPoints: rectEvidence(imageRect)
             )
-            return VisionKitSubjectLiftCandidate(index: index, subject: subject, evidence: record)
+            return VisionKitSubjectLiftCandidate(
+                index: index,
+                subject: subject,
+                evidence: record,
+                sourceImagePixelWidth: sourceWidth,
+                sourceImagePixelHeight: sourceHeight
+            )
         }
 
         var evidence = baseEvidence(
@@ -108,6 +126,18 @@ enum VisionKitSubjectLiftProvider {
         evidence.subjectDiscoveryDurationMilliseconds = discoveryDuration
         evidence.subjectCount = candidates.count
         evidence.subjects = candidates.map(\.evidence)
+        let association = VisionKitSubjectAssociator.associate(
+            subjects: candidates.map { candidate in
+                let bounds = candidate.evidence.uprightPhotoNormalizedTopLeft.map { rect in
+                    CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height))
+                }
+                return (index: candidate.index, normalizedBounds: bounds)
+            },
+            detectorBoxes: recognition.detectorEvidence.detections.map(\.box)
+        )
+        evidence.automaticSubjectAssociation = association
+        evidence.automaticSubjectAssociationStatus = association.status
+        evidence.detector.automaticAssociationStatus = association.status
         evidence.interactiveSubjectStatus = candidates.isEmpty
             ? "NO_SUBJECTS_AVAILABLE"
             : "SUBJECTS_AVAILABLE_AWAITING_USER_SELECTION"
@@ -137,12 +167,44 @@ enum VisionKitSubjectLiftProvider {
         }
         let pngEncodingDuration = elapsedMilliseconds(since: pngEncodingStartedAt)
         let alphaStartedAt = ProcessInfo.processInfo.systemUptime
-        let alpha = try VisionKitAlphaAnalyzer.analyzePNG(pngData)
+        let alphaOutput = try VisionKitAlphaAnalyzer.analyzePNGOutput(pngData)
         let alphaDuration = elapsedMilliseconds(since: alphaStartedAt)
+        let selectedCandidates = candidates.filter { selectedIndices.contains($0.index) }
+        let restoration: VisionKitAlphaMaskRestorationResult
+        if selectedCandidates.count == 1,
+           let subjectCGImage = image.cgImage,
+           let rect = selectedCandidates[0].evidence.uprightPhotoNormalizedTopLeft {
+            restoration = VisionKitAlphaMaskRestorer.restore(
+                subjectAlpha: alphaOutput.alphaBytes,
+                subjectWidth: subjectCGImage.width,
+                subjectHeight: subjectCGImage.height,
+                sourceWidth: selectedCandidates[0].sourceImagePixelWidth,
+                sourceHeight: selectedCandidates[0].sourceImagePixelHeight,
+                subjectBoundsNormalizedTopLeft: CGRect(
+                    x: CGFloat(rect.x),
+                    y: CGFloat(rect.y),
+                    width: CGFloat(rect.width),
+                    height: CGFloat(rect.height)
+                )
+            )
+        } else {
+            restoration = VisionKitAlphaMaskRestorationResult(
+                status: "COORDINATE_MAPPING_UNVERIFIED",
+                alphaMask: nil,
+                transparentPNG: nil,
+                width: nil,
+                height: nil,
+                nonTransparentPixelCount: nil,
+                nonTransparentBounds: nil,
+                coordinateMapping: "NOT_RESTORED",
+                failureCode: "MULTI_SUBJECT_OR_MISSING_SUBJECT_BOUNDS"
+            )
+        }
         return VisionKitSubjectLiftOutput(
             image: image,
             pngData: pngData,
-            alpha: alpha,
+            alpha: alphaOutput.statistics,
+            restoration: restoration,
             imageForDurationMilliseconds: imageForDuration,
             pngEncodingDurationMilliseconds: pngEncodingDuration,
             alphaAnalysisDurationMilliseconds: alphaDuration,
@@ -196,7 +258,16 @@ enum VisionKitSubjectLiftProvider {
             analysisStatus: "NOT_STARTED",
             interactiveSubjectStatus: "PENDING",
             automaticSubjectAssociationStatus: "VISIONKIT_AUTOMATIC_SUBJECT_ASSOCIATION_PENDING",
+            automaticSubjectAssociation: .notRun,
+            automaticExtractionStatus: "NOT_RUN",
             productionMaskAdmitted: false,
+            maskRestoreStatus: "NOT_RUN",
+            restoredMaskCoordinateMapping: "NOT_RUN",
+            restoredMaskSize: nil,
+            restoredMaskPixelCount: nil,
+            restoredMaskBounds: nil,
+            restoredMaskFile: nil,
+            restoredMaskSha256: nil,
             sourceImage: SourceImageEvidence(
                 encodedPixelSize: SizeEvidence(width: metadata.width, height: metadata.height),
                 decodedCGImagePixelSize: imagePixels,
@@ -279,31 +350,6 @@ enum VisionKitSubjectLiftProvider {
             (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
             (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
         )
-    }
-
-    private static func aspectFitRect(_ imageSize: CGSize, in viewSize: CGSize) -> CGRect {
-        guard imageSize.width > 0, imageSize.height > 0,
-              viewSize.width > 0, viewSize.height > 0
-        else { return .zero }
-        let scale = min(viewSize.width / imageSize.width, viewSize.height / imageSize.height)
-        let width = imageSize.width * scale
-        let height = imageSize.height * scale
-        return CGRect(x: (viewSize.width - width) / 2,
-                      y: (viewSize.height - height) / 2,
-                      width: width,
-                      height: height)
-    }
-
-    private static func normalizedImageRect(_ subject: CGRect, contentRect: CGRect) -> CGRect? {
-        guard !contentRect.isEmpty, !subject.isNull, !subject.isEmpty else { return nil }
-        let normalized = CGRect(
-            x: (subject.minX - contentRect.minX) / contentRect.width,
-            y: (subject.minY - contentRect.minY) / contentRect.height,
-            width: subject.width / contentRect.width,
-            height: subject.height / contentRect.height
-        )
-        let clipped = normalized.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-        return clipped.isNull || clipped.isEmpty ? nil : clipped
     }
 
     private static func rectEvidence(_ rect: CGRect) -> RectEvidence {
@@ -428,7 +474,7 @@ struct DetectorEvidence: Codable, Equatable {
     let modelSha256: String
     let primaryBboxXyxyNormalizedTopLeft: [Double]?
     let detections: [VisionKitDetectionEvidence]
-    let automaticAssociationStatus: String
+    var automaticAssociationStatus: String
 }
 
 struct VisionKitPredictionEvidence: Codable, Equatable {
@@ -475,11 +521,20 @@ struct VisionKitSubjectLiftEvidence: Codable, Equatable {
     let imageAnalyzerSupported: Bool
     var analysisStatus: String
     var interactiveSubjectStatus: String
-    let automaticSubjectAssociationStatus: String
+    var automaticSubjectAssociationStatus: String
+    var automaticSubjectAssociation: VisionKitSubjectAssociationEvidence?
+    var automaticExtractionStatus: String?
     let productionMaskAdmitted: Bool
+    var maskRestoreStatus: String?
+    var restoredMaskCoordinateMapping: String?
+    var restoredMaskSize: SizeEvidence?
+    var restoredMaskPixelCount: Int?
+    var restoredMaskBounds: VisionKitAlphaBounds?
+    var restoredMaskFile: String?
+    var restoredMaskSha256: String?
     let sourceImage: SourceImageEvidence
     let device: DeviceEvidence
-    let detector: DetectorEvidence
+    var detector: DetectorEvidence
     let classifierPredictions: [VisionKitPredictionEvidence]
     let classifierModelId: String
     let classifierModelSha256: String
@@ -512,6 +567,10 @@ struct VisionKitSubjectLiftEvidence: Codable, Equatable {
 
 enum VisionKitAlphaAnalyzer {
     static func analyzePNG(_ data: Data) throws -> VisionKitAlphaStatistics {
+        try analyzePNGOutput(data).statistics
+    }
+
+    static func analyzePNGOutput(_ data: Data) throws -> (statistics: VisionKitAlphaStatistics, alphaBytes: Data) {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetCount(source) > 0,
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
@@ -544,7 +603,14 @@ enum VisionKitAlphaAnalyzer {
             return true
         }
         guard didRender else { throw VisionKitSubjectLiftError.invalidPixelBuffer }
-        return try analyzeRGBA(rgba, width: width, height: height)
+        var alpha = [UInt8](repeating: 0, count: width * height)
+        for pixel in 0..<alpha.count {
+            alpha[pixel] = rgba[pixel * 4 + 3]
+        }
+        return (
+            try analyzeRGBA(rgba, width: width, height: height),
+            Data(alpha)
+        )
     }
 
     static func analyzeRGBA(_ rgba: Data, width: Int, height: Int) throws -> VisionKitAlphaStatistics {
@@ -552,7 +618,7 @@ enum VisionKitAlphaAnalyzer {
               width <= Int.max / 4 / height,
               rgba.count == width * height * 4
         else { throw VisionKitSubjectLiftError.invalidPixelBuffer }
-        return try analyzePixels(width: width, height: height) { rgba[$0 + 3] }
+        return try analyzePixels(width: width, height: height) { rgba[$0 * 4 + 3] }
     }
 
     private static func analyzeRGBA(_ rgba: [UInt8], width: Int, height: Int) throws -> VisionKitAlphaStatistics {
@@ -560,7 +626,15 @@ enum VisionKitAlphaAnalyzer {
               width <= Int.max / 4 / height,
               rgba.count == width * height * 4
         else { throw VisionKitSubjectLiftError.invalidPixelBuffer }
-        return try analyzePixels(width: width, height: height) { rgba[$0 + 3] }
+        return try analyzePixels(width: width, height: height) { rgba[$0 * 4 + 3] }
+    }
+
+    static func analyzeAlphaBytes(_ alpha: Data, width: Int, height: Int) throws -> VisionKitAlphaStatistics {
+        guard width > 0, height > 0,
+              width <= Int.max / height,
+              alpha.count == width * height
+        else { throw VisionKitSubjectLiftError.invalidPixelBuffer }
+        return try analyzePixels(width: width, height: height) { alpha[$0] }
     }
 
     private static func analyzePixels(
@@ -583,11 +657,11 @@ enum VisionKitAlphaAnalyzer {
             var x = 0
             var nextPreviousRunIndex = 0
             while x < width {
-                while x < width, alphaAt((y * width + x) * 4) == 0 { x += 1 }
+                while x < width, alphaAt(y * width + x) == 0 { x += 1 }
                 guard x < width else { break }
                 let startX = x
-                while x < width, alphaAt((y * width + x) * 4) > 0 {
-                    let alpha = alphaAt((y * width + x) * 4)
+                while x < width, alphaAt(y * width + x) > 0 {
+                    let alpha = alphaAt(y * width + x)
                     if alpha == 255 { opaqueCount += 1 }
                     foregroundCount += 1
                     minX = min(minX, x)
@@ -689,7 +763,8 @@ enum VisionKitAlphaAnalyzer {
 enum VisionKitSubjectLiftEvidenceStore {
     static func persist(
         evidence: VisionKitSubjectLiftEvidence,
-        selectedSubjectPNG: Data?
+        selectedSubjectPNG: Data?,
+        restoredMaskPNG: Data? = nil
     ) throws -> URL {
         let directory = evidenceDirectory(attemptID: evidence.attemptId)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -704,13 +779,20 @@ enum VisionKitSubjectLiftEvidenceStore {
             try selectedSubjectPNG.write(to: imageURL, options: .atomic)
             payloads.append(("subject-selected.png", selectedSubjectPNG))
         }
+        if let restoredMaskPNG {
+            let maskURL = directory.appendingPathComponent("restored-original-alpha-mask.png")
+            try restoredMaskPNG.write(to: maskURL, options: .atomic)
+            payloads.append(("restored-original-alpha-mask.png", restoredMaskPNG))
+        }
 
         let resultSummary = try JSONSerialization.data(
             withJSONObject: [
                 "attempt_id": evidence.attemptId,
                 "photo_sha256": evidence.photoSha256,
                 "pipeline_status": "VISIONKIT_SUBJECT_LIFT_DIAGNOSTIC_ONLY",
-                "mask_admitted_to_production": false
+                "mask_admitted_to_production": false,
+                "mask_restore_status": evidence.maskRestoreStatus as Any? ?? NSNull(),
+                "restored_mask_included": restoredMaskPNG != nil
             ],
             options: [.sortedKeys, .withoutEscapingSlashes]
         )
@@ -728,7 +810,8 @@ enum VisionKitSubjectLiftEvidenceStore {
             "privacy": [
                 "original_photo_included": false,
                 "subject_png_included": selectedSubjectPNG != nil,
-                "user_photo_bytes_included": selectedSubjectPNG != nil
+                "user_photo_bytes_included": false,
+                "restored_mask_included": restoredMaskPNG != nil
             ],
             "files": fileManifest
         ]
@@ -765,7 +848,7 @@ enum VisionKitSubjectLiftEvidenceStore {
     static func loadExisting(
         attemptID: String,
         expectedPhotoSHA256: String
-    ) throws -> (evidence: VisionKitSubjectLiftEvidence, png: Data?, archiveURL: URL)? {
+    ) throws -> (evidence: VisionKitSubjectLiftEvidence, png: Data?, restoredMaskPNG: Data?, archiveURL: URL)? {
         let directory = evidenceDirectory(attemptID: attemptID)
         let reportURL = directory.appendingPathComponent("visionkit-subject-lift.json")
         guard FileManager.default.fileExists(atPath: reportURL.path) else { return nil }
@@ -794,7 +877,21 @@ enum VisionKitSubjectLiftEvidenceStore {
             }
             png = imageData
         }
-        return (evidence, png, archiveURL)
+        var restoredMaskPNG: Data?
+        if let expectedMaskHash = evidence.restoredMaskSha256 {
+            guard let restoredMaskFile = evidence.restoredMaskFile,
+                  restoredMaskFile == "restored-original-alpha-mask.png"
+            else {
+                throw VisionKitSubjectLiftStoreError.subjectImageChecksumMismatch
+            }
+            let maskURL = directory.appendingPathComponent(restoredMaskFile)
+            let maskData = try Data(contentsOf: maskURL)
+            guard VisionKitSubjectLiftProvider.sha256(maskData) == expectedMaskHash else {
+                throw VisionKitSubjectLiftStoreError.subjectImageChecksumMismatch
+            }
+            restoredMaskPNG = maskData
+        }
+        return (evidence, png, restoredMaskPNG, archiveURL)
     }
 
     static func evidenceDirectory(attemptID: String) -> URL {

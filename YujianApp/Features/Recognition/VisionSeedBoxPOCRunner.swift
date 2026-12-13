@@ -37,11 +37,6 @@ enum VisionSeedBoxPOCRunner {
             guard mode["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY" else { return nil }
             return mode["overlay_file"] as? String
         })
-        if let foreground = report["foreground_instance_mask"] as? [String: Any],
-           foreground["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY",
-           let name = foreground["overlay_file"] as? String {
-            overlayNames.append(name)
-        }
 
         for name in overlayNames where name.hasPrefix("overlay-") && name.hasSuffix(".png")
             && URL(fileURLWithPath: name).lastPathComponent == name {
@@ -585,58 +580,7 @@ enum VisionSeedBoxPOCRunner {
             )
         }
 
-        await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_foreground_instance_before")
-        var foregroundInstance: VisionForegroundInstanceEvidence
-        if Task.isCancelled {
-            foregroundInstance = .cancelled
-        } else {
-            foregroundInstance = await runForegroundInstanceMask(
-                image: cgImage,
-                detectorBox: detection.box,
-                directory: directory
-            )
-        }
-        if Task.isCancelled {
-            removeForegroundInstanceArtifacts(in: directory)
-            foregroundInstance = .cancelled
-        }
-        if let requestStartedAt = foregroundInstance.requestStartedAt,
-           let requestEndedAt = foregroundInstance.requestEndedAt {
-            await RecognitionDiagnostics.record(
-                context: context,
-                modelVersion: "APPLE_VISION_FOREGROUND_INSTANCE_MASK",
-                stage: .visionSegmentation,
-                startedAt: requestStartedAt,
-                endedAt: requestEndedAt,
-                status: foregroundInstance.status == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY" ? .success : .failure,
-                failureReason: foregroundInstance.status == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY" ? nil : .runtimeUnavailable
-            )
-        }
-        if let artifactStartedAt = foregroundInstance.artifactStartedAt,
-           let artifactEndedAt = foregroundInstance.artifactEndedAt {
-            await RecognitionDiagnostics.record(
-                context: context,
-                modelVersion: "APPLE_VISION_FOREGROUND_INSTANCE_MASK",
-                stage: .maskRestore,
-                startedAt: artifactStartedAt,
-                endedAt: artifactEndedAt,
-                status: foregroundInstance.artifact == nil ? .failure : .success,
-                failureReason: foregroundInstance.artifact == nil ? .inferenceFailed : nil
-            )
-        }
-        if foregroundInstance.artifact != nil {
-            await RecognitionDiagnostics.record(
-                context: context,
-                modelVersion: "APPLE_VISION_FOREGROUND_INSTANCE_MASK",
-                stage: .maskOutputReady,
-                startedAt: foregroundInstance.requestStartedAt ?? statusTimelineStartedAt,
-                endedAt: foregroundInstance.requestEndedAt ?? RecognitionTimepoint.now
-            )
-        }
-        if let error = foregroundInstance.error {
-            visionFailures.append(["phase": "foreground_instance_mask", "error": error.dictionary])
-        }
-        await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_foreground_instance_after")
+        let foregroundInstanceMask = Self.notRunForegroundInstanceEvidence
 
         let report = attemptReport(
             context: context,
@@ -652,7 +596,7 @@ enum VisionSeedBoxPOCRunner {
             assetReadyWaitDurationMilliseconds: assetReadyWaitDurationMilliseconds,
             assetStatusTimeline: assetStatusTimeline,
             visionFailures: visionFailures,
-            foregroundInstanceMask: foregroundInstance.dictionary,
+            foregroundInstanceMask: foregroundInstanceMask,
             apiRevision: apiRevision,
             inputImageWidth: canonicalImage.width,
             inputImageHeight: canonicalImage.height,
@@ -661,271 +605,6 @@ enum VisionSeedBoxPOCRunner {
         write(report: report, to: directory)
         let modeSummary = modes.map { "\($0.qualityLevel)=\($0.status)" }.joined(separator: ",")
         return "asset=\(assetStatusBefore.rawValue)/\(assetDownloadStatus)/\(assetStatusAfterDownloadSnapshot.status.rawValue)/wait=\(assetStatusAfterWaitSnapshot.status.rawValue); \(modeSummary)"
-    }
-
-    private static func runForegroundInstanceMask(
-        image: CGImage,
-        detectorBox: NormalizedFishBox,
-        directory: URL
-    ) async -> VisionForegroundInstanceEvidence {
-        let gate = ForegroundVisionRequestGate.shared
-        guard await gate.begin() else { return .unresolvedPriorRequest }
-        let requestStartedAt = RecognitionTimepoint.now
-        let (stream, continuation) = AsyncStream<ForegroundInstanceQueryResult>.makeStream(
-            bufferingPolicy: .bufferingOldest(1)
-        )
-        let requestTask = Task.detached(priority: .userInitiated) { () -> VisionForegroundInstanceEvidence in
-            let request = VNGenerateForegroundInstanceMaskRequest()
-            request.revision = VNGenerateForegroundInstanceMaskRequestRevision1
-            request.preferBackgroundProcessing = false
-            let requestHandler = VNImageRequestHandler(
-                cgImage: image,
-                orientation: .up,
-                options: [:]
-            )
-            do {
-                try Task.checkCancellation()
-                try requestHandler.perform([request])
-                try Task.checkCancellation()
-            } catch {
-                if Task.isCancelled {
-                    return .cancelled
-                }
-                return VisionForegroundInstanceEvidence(
-                    status: "REQUEST_FAILED",
-                    apiRevision: request.revision,
-                    instanceCount: 0,
-                    selectedInstanceIndex: nil,
-                    detectorBoxOverlapIoU: nil,
-                    artifact: nil,
-                    error: VisionErrorDetails(error: error),
-                    requestStartedAt: requestStartedAt,
-                    requestEndedAt: RecognitionTimepoint.now,
-                    artifactStartedAt: nil,
-                    artifactEndedAt: nil
-                )
-            }
-            let requestEndedAt = RecognitionTimepoint.now
-            guard let observation = request.results?.first else {
-                return VisionForegroundInstanceEvidence(
-                    status: "NO_INSTANCE_MASK_OBSERVATION",
-                    apiRevision: request.revision,
-                    instanceCount: 0,
-                    selectedInstanceIndex: nil,
-                    detectorBoxOverlapIoU: nil,
-                    artifact: nil,
-                    error: nil,
-                    requestStartedAt: requestStartedAt,
-                    requestEndedAt: requestEndedAt,
-                    artifactStartedAt: nil,
-                    artifactEndedAt: nil
-                )
-            }
-            let instances = observation.allInstances
-            guard !instances.isEmpty else {
-                return VisionForegroundInstanceEvidence(
-                    status: "NO_FOREGROUND_INSTANCES",
-                    apiRevision: request.revision,
-                    instanceCount: 0,
-                    selectedInstanceIndex: nil,
-                    detectorBoxOverlapIoU: nil,
-                    artifact: nil,
-                    error: nil,
-                    requestStartedAt: requestStartedAt,
-                    requestEndedAt: requestEndedAt,
-                    artifactStartedAt: nil,
-                    artifactEndedAt: nil
-                )
-            }
-
-            let imageArea = Double(image.width * image.height)
-            let normalizedBox = detectorBox.normalized
-            let left = max(0, Int(floor(Double(normalizedBox.x1) * Double(image.width))))
-            let top = max(0, Int(floor(Double(normalizedBox.y1) * Double(image.height))))
-            let right = min(image.width, Int(ceil(Double(normalizedBox.x2) * Double(image.width))))
-            let bottom = min(image.height, Int(ceil(Double(normalizedBox.y2) * Double(image.height))))
-            let boxArea = Double(max(right - left, 0) * max(bottom - top, 0))
-            guard boxArea > 0, imageArea > 0 else {
-                return VisionForegroundInstanceEvidence(
-                    status: "INVALID_DETECTOR_BOX",
-                    apiRevision: request.revision,
-                    instanceCount: instances.count,
-                    selectedInstanceIndex: nil,
-                    detectorBoxOverlapIoU: nil,
-                    artifact: nil,
-                    error: nil,
-                    requestStartedAt: requestStartedAt,
-                    requestEndedAt: requestEndedAt,
-                    artifactStartedAt: nil,
-                    artifactEndedAt: nil
-                )
-            }
-
-            let imageContext = CIContext()
-            var selected: (index: Int, buffer: CVPixelBuffer, overlapIoU: Double)?
-            var nonzeroPixelMaskCount = 0
-            do {
-                for instanceIndex in instances {
-                    try Task.checkCancellation()
-                    let maskBuffer = try observation.generateScaledMaskForImage(
-                        forInstances: IndexSet(integer: instanceIndex),
-                        from: requestHandler
-                    )
-                    let maskImage = CIImage(cvPixelBuffer: maskBuffer)
-                    guard let maskCGImage = imageContext.createCGImage(maskImage, from: maskImage.extent),
-                          let statistics = maskStatistics(maskCGImage, detectorBox: detectorBox)
-                    else { continue }
-                    guard statistics.foregroundPixelCount > 0 else { continue }
-                    nonzeroPixelMaskCount += 1
-                    let insideBox = statistics.boxForegroundCoverage * boxArea
-                    let foregroundArea = statistics.foregroundAreaRatio * imageArea
-                    let union = boxArea + foregroundArea - insideBox
-                    let overlapIoU = union > 0 ? insideBox / union : 0
-                    if selected == nil || overlapIoU > selected!.overlapIoU {
-                        selected = (instanceIndex, maskBuffer, overlapIoU)
-                    }
-                }
-            } catch {
-                if Task.isCancelled {
-                    return .cancelled
-                }
-                return VisionForegroundInstanceEvidence(
-                    status: "INSTANCE_MASK_GENERATION_FAILED",
-                    apiRevision: request.revision,
-                    instanceCount: instances.count,
-                    selectedInstanceIndex: nil,
-                    detectorBoxOverlapIoU: nil,
-                    artifact: nil,
-                    error: VisionErrorDetails(error: error),
-                    requestStartedAt: requestStartedAt,
-                    requestEndedAt: RecognitionTimepoint.now,
-                    artifactStartedAt: nil,
-                    artifactEndedAt: nil
-                )
-            }
-            guard let selected else {
-                return VisionForegroundInstanceEvidence(
-                    status: nonzeroPixelMaskCount == 0 ? "NO_NONZERO_MASK_PIXELS" : "NO_INSTANCE_OVERLAPS_DETECTOR_BBOX",
-                    apiRevision: request.revision,
-                    instanceCount: instances.count,
-                    selectedInstanceIndex: nil,
-                    detectorBoxOverlapIoU: nil,
-                    artifact: nil,
-                    error: nil,
-                    requestStartedAt: requestStartedAt,
-                    requestEndedAt: RecognitionTimepoint.now,
-                    artifactStartedAt: nil,
-                    artifactEndedAt: nil
-                )
-            }
-            guard selected.overlapIoU > 0 else {
-                return VisionForegroundInstanceEvidence(
-                    status: "NO_INSTANCE_OVERLAPS_DETECTOR_BBOX",
-                    apiRevision: request.revision,
-                    instanceCount: instances.count,
-                    selectedInstanceIndex: nil,
-                    detectorBoxOverlapIoU: selected.overlapIoU,
-                    artifact: nil,
-                    error: nil,
-                    requestStartedAt: requestStartedAt,
-                    requestEndedAt: requestEndedAt,
-                    artifactStartedAt: nil,
-                    artifactEndedAt: nil
-                )
-            }
-
-            let artifactStartedAt = RecognitionTimepoint.now
-            do {
-                try Task.checkCancellation()
-                let artifact = try writeMaskArtifacts(
-                    maskPixelBuffer: selected.buffer,
-                    originalImage: image,
-                    detectorBox: detectorBox,
-                    artifactPrefix: "foreground-instance",
-                    directory: directory
-                )
-                if Task.isCancelled {
-                    for path in [artifact.rawMaskFile, artifact.restoredMaskFile, artifact.overlayFile] {
-                        try? FileManager.default.removeItem(at: directory.appendingPathComponent(path))
-                    }
-                    return .cancelled
-                }
-                return VisionForegroundInstanceEvidence(
-                    status: "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY",
-                    apiRevision: request.revision,
-                    instanceCount: instances.count,
-                    selectedInstanceIndex: selected.index,
-                    detectorBoxOverlapIoU: selected.overlapIoU,
-                    artifact: artifact,
-                    error: nil,
-                    requestStartedAt: requestStartedAt,
-                    requestEndedAt: requestEndedAt,
-                    artifactStartedAt: artifactStartedAt,
-                    artifactEndedAt: RecognitionTimepoint.now
-                )
-            } catch {
-                removeForegroundInstanceArtifacts(in: directory)
-                if Task.isCancelled {
-                    return .cancelled
-                }
-                return VisionForegroundInstanceEvidence(
-                    status: "MASK_ARTIFACT_FAILED",
-                    apiRevision: request.revision,
-                    instanceCount: instances.count,
-                    selectedInstanceIndex: selected.index,
-                    detectorBoxOverlapIoU: selected.overlapIoU,
-                    artifact: nil,
-                    error: VisionErrorDetails(error: error),
-                    requestStartedAt: requestStartedAt,
-                    requestEndedAt: requestEndedAt,
-                    artifactStartedAt: artifactStartedAt,
-                    artifactEndedAt: RecognitionTimepoint.now
-                )
-            }
-        }
-        _ = Task.detached(priority: .utility) {
-            let evidence = await requestTask.value
-            await gate.finish()
-            _ = continuation.yield(.completed(evidence))
-        }
-        let timeoutTask = Task.detached(priority: .utility) {
-            do {
-                try await Task.sleep(
-                    nanoseconds: UInt64(foregroundInstanceRequestMaxMilliseconds) * 1_000_000
-                )
-            } catch {
-                return
-            }
-            _ = continuation.yield(.timedOut)
-        }
-        let outcomeTask = Task {
-            var iterator = stream.makeAsyncIterator()
-            return await iterator.next() ?? .cancelled
-        }
-        let outcome = await withTaskCancellationHandler {
-            await outcomeTask.value
-        } onCancel: {
-            _ = continuation.yield(.cancelled)
-            requestTask.cancel()
-            timeoutTask.cancel()
-            removeForegroundInstanceArtifacts(in: directory)
-            outcomeTask.cancel()
-        }
-        timeoutTask.cancel()
-        outcomeTask.cancel()
-        continuation.finish()
-        if Task.isCancelled { return .cancelled }
-        switch outcome {
-        case .completed(let evidence): return evidence
-        case .cancelled: return .cancelled
-        case .timedOut:
-            requestTask.cancel()
-            removeForegroundInstanceArtifacts(in: directory)
-            return .timedOut(
-                startedAt: requestStartedAt,
-                endedAt: RecognitionTimepoint.now
-            )
-        }
     }
 
     private static func recordSkippedVisionStages(
@@ -1130,13 +809,6 @@ enum VisionSeedBoxPOCRunner {
         )
         await RecognitionDiagnostics.recordSkipped(context: context, modelVersion: modelVersion, stage: .visionSegmentation, reason: reason)
         await RecognitionDiagnostics.recordSkipped(context: context, modelVersion: modelVersion, stage: .maskOutputReady, reason: reason)
-    }
-
-    private static func removeForegroundInstanceArtifacts(in directory: URL) {
-        guard let paths = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
-        for path in paths where path.contains("foreground-instance") {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(path))
-        }
     }
 
     private static func removeMaskArtifacts(prefix: String, in directory: URL) {
@@ -1344,6 +1016,25 @@ enum VisionSeedBoxPOCRunner {
         }
     }
 
+    private static var notRunForegroundInstanceEvidence: [String: Any] {
+        [
+            "provider_id": "VNGenerateForegroundInstanceMaskRequest",
+            "api_revision": VNGenerateForegroundInstanceMaskRequestRevision1,
+            "quality_level": "VISION_DEFAULT",
+            "status": "NOT_RUN_INDEPENDENT_PROVIDER",
+            "instance_count": 0,
+            "request_started": false,
+            "selected_instance_index": NSNull(),
+            "detector_bbox_overlap_iou": NSNull(),
+            "request_duration_ms": NSNull(),
+            "artifact_duration_ms": NSNull(),
+            "total_duration_ms": NSNull(),
+            "orientation": "NOT_RUN",
+            "production_mask_admitted": false,
+            "failure": NSNull()
+        ]
+    }
+
     private static func attemptReport(
         context: RecognitionTimingContext,
         result: NativeRecognitionResult,
@@ -1491,28 +1182,6 @@ private actor VisionAssetStatusQueryGate {
     }
 }
 
-private enum ForegroundInstanceQueryResult: Sendable {
-    case completed(VisionForegroundInstanceEvidence)
-    case cancelled
-    case timedOut
-}
-
-private actor ForegroundVisionRequestGate {
-    static let shared = ForegroundVisionRequestGate()
-
-    private var hasUnresolvedRequest = false
-
-    func begin() -> Bool {
-        guard !hasUnresolvedRequest else { return false }
-        hasUnresolvedRequest = true
-        return true
-    }
-
-    func finish() {
-        hasUnresolvedRequest = false
-    }
-}
-
 private struct VisionSeedBoxMaskArtifact: Sendable {
     let rawWidth: Int
     let rawHeight: Int
@@ -1535,121 +1204,6 @@ private struct VisionSeedBoxMaskStatistics {
     let foregroundWithinBoxShare: Double
     let boxForegroundCoverage: Double
     let outsideBoxForegroundRatio: Double
-}
-
-private struct VisionForegroundInstanceEvidence: Sendable {
-    let status: String
-    let apiRevision: Int
-    let instanceCount: Int
-    let selectedInstanceIndex: Int?
-    let detectorBoxOverlapIoU: Double?
-    let artifact: VisionSeedBoxMaskArtifact?
-    let error: VisionErrorDetails?
-    let requestStartedAt: RecognitionTimepoint?
-    let requestEndedAt: RecognitionTimepoint?
-    let artifactStartedAt: RecognitionTimepoint?
-    let artifactEndedAt: RecognitionTimepoint?
-
-    static var cancelled: Self {
-        Self(
-            status: "CANCELLED",
-            apiRevision: VNGenerateForegroundInstanceMaskRequestRevision1,
-            instanceCount: 0,
-            selectedInstanceIndex: nil,
-            detectorBoxOverlapIoU: nil,
-            artifact: nil,
-            error: nil,
-            requestStartedAt: nil,
-            requestEndedAt: nil,
-            artifactStartedAt: nil,
-            artifactEndedAt: nil
-        )
-    }
-
-    static func timedOut(startedAt: RecognitionTimepoint, endedAt: RecognitionTimepoint) -> Self {
-        let error = NSError(
-            domain: "Yujian.VisionForegroundInstance",
-            code: 3,
-            userInfo: [NSLocalizedDescriptionKey: "The single foreground instance mask request exceeded its monotonic deadline."]
-        )
-        return Self(
-            status: "REQUEST_TIMEOUT",
-            apiRevision: VNGenerateForegroundInstanceMaskRequestRevision1,
-            instanceCount: 0,
-            selectedInstanceIndex: nil,
-            detectorBoxOverlapIoU: nil,
-            artifact: nil,
-            error: VisionErrorDetails(error: error),
-            requestStartedAt: startedAt,
-            requestEndedAt: endedAt,
-            artifactStartedAt: nil,
-            artifactEndedAt: nil
-        )
-    }
-
-    static var unresolvedPriorRequest: Self {
-        let error = NSError(
-            domain: "Yujian.VisionForegroundInstance",
-            code: 2,
-            userInfo: [NSLocalizedDescriptionKey: "A prior synchronous Vision foreground request has not returned."]
-        )
-        return Self(
-            status: "PRIOR_REQUEST_UNRESOLVED",
-            apiRevision: VNGenerateForegroundInstanceMaskRequestRevision1,
-            instanceCount: 0,
-            selectedInstanceIndex: nil,
-            detectorBoxOverlapIoU: nil,
-            artifact: nil,
-            error: VisionErrorDetails(error: error),
-            requestStartedAt: nil,
-            requestEndedAt: nil,
-            artifactStartedAt: nil,
-            artifactEndedAt: nil
-        )
-    }
-
-    var dictionary: [String: Any] {
-        let allStagesEndedAt = artifactEndedAt ?? requestEndedAt
-        var payload: [String: Any] = [
-            "provider_id": "VNGenerateForegroundInstanceMaskRequest",
-            "api_revision": apiRevision,
-            "quality_level": "VISION_DEFAULT",
-            "status": status,
-            "instance_count": instanceCount,
-            "request_started": requestStartedAt != nil,
-            "selected_instance_index": selectedInstanceIndex as Any? ?? NSNull(),
-            "detector_bbox_overlap_iou": detectorBoxOverlapIoU as Any? ?? NSNull(),
-            "request_duration_ms": duration(from: requestStartedAt, until: requestEndedAt) as Any? ?? NSNull(),
-            "artifact_duration_ms": duration(from: artifactStartedAt, until: artifactEndedAt) as Any? ?? NSNull(),
-            "total_duration_ms": duration(from: requestStartedAt, until: allStagesEndedAt) as Any? ?? NSNull(),
-            "orientation": "up_after_exif_normalization",
-            "production_mask_admitted": false,
-            "failure": error?.dictionary as Any? ?? NSNull()
-        ]
-        if let artifact {
-            payload.merge([
-                "mask_width": artifact.rawWidth,
-                "mask_height": artifact.rawHeight,
-                "restored_width": artifact.restoredWidth,
-                "restored_height": artifact.restoredHeight,
-                "pixel_format": artifact.pixelFormat,
-                "foreground_pixel_count": artifact.foregroundPixelCount,
-                "foreground_area_ratio": artifact.foregroundAreaRatio as Any? ?? NSNull(),
-                "foreground_within_detector_box_share": artifact.foregroundWithinBoxShare as Any? ?? NSNull(),
-                "detector_box_foreground_coverage": artifact.boxForegroundCoverage as Any? ?? NSNull(),
-                "outside_box_foreground_ratio": artifact.outsideBoxForegroundRatio as Any? ?? NSNull(),
-                "raw_mask_file": artifact.rawMaskFile,
-                "restored_mask_file": artifact.restoredMaskFile,
-                "overlay_file": artifact.overlayFile
-            ]) { _, new in new }
-        }
-        return payload
-    }
-
-    private func duration(from start: RecognitionTimepoint?, until end: RecognitionTimepoint?) -> Double? {
-        guard let start, let end else { return nil }
-        return start.durationMilliseconds(until: end)
-    }
 }
 
 @available(iOS 27.0, *)

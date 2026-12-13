@@ -479,4 +479,6 @@ private struct RecognitionSavedCatchEvidence: Codable {
 
 enum EvidenceDataError: Error {
     case timingUnavailable
+    case visionKitIdentityMismatch
+    case visionKitArtifactInvalid
 }

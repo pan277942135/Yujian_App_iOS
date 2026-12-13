@@ -78,7 +78,7 @@ struct CatchComposerView: View {
 
                             Text(maskOverlayData == nil
                                  ? "识鱼记录流程通过，轮廓待验"
-                                 : "真实 Vision Mask 轮廓已叠加（诊断结果）")
+                                 : "Vision Mask 候选轮廓已叠加（待真机与人工验收）")
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(maskOverlayData == nil ? AppPalette.mistBlueGray : AppPalette.deepLake)
                                 .accessibilityIdentifier("mask-acceptance-status")
@@ -87,26 +87,24 @@ struct CatchComposerView: View {
                                 Text("Vision 诊断：\(visionPOCSummary)")
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(AppPalette.mistBlueGray)
-                                    .accessibilityIdentifier("vision-seedbox-poc-summary")
+                                    .accessibilityIdentifier("vision-foreground-instance-poc-summary")
                             }
 
-                            #if compiler(>=6.2)
                             if let onRunVisionMaskDiagnostics {
                                 Button {
                                     Task { await onRunVisionMaskDiagnostics() }
                                 } label: {
                                     if isRunningVisionPOC {
-                                        ProgressView("正在尝试获取真实鱼体轮廓…")
+                                        ProgressView("正在运行 Foreground Instance POC…")
                                     } else if hasRunVisionPOC {
-                                        Label("本次轮廓验证已结束", systemImage: "checkmark")
+                                        Label("本次 Foreground POC 已结束", systemImage: "checkmark")
                                     } else {
-                                        Label("尝试获取真实鱼体轮廓", systemImage: "viewfinder")
+                                        Label("运行 Foreground Instance POC", systemImage: "viewfinder")
                                     }
                                 }
                                 .disabled(isRunningVisionPOC || hasRunVisionPOC)
                                 .accessibilityIdentifier("run-vision-mask-diagnostics")
                             }
-                            #endif
 
                             if photo != nil, recognition != nil {
                                 Button {

@@ -1,4 +1,5 @@
 import CryptoKit
+import ImageIO
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -65,7 +66,15 @@ enum RecognitionEvidenceExporter {
         let classifier = try json(classifierSummary(for: result))
         let bbox = try json(bboxContract(for: result))
         let vision = visionDiagnosticEvidence(for: context)
-        let mask = try json(maskSummary(visionReport: vision.report))
+        let foreground = foregroundDiagnosticEvidence(for: context)
+        let visionKit = try visionKitSubjectLiftEvidence(for: context)
+        let mask = try json(maskSummary(
+            visionReport: vision.report,
+            foregroundReport: foreground.report,
+            foregroundArtifacts: foreground.artifacts,
+            visionKitReport: visionKit.report,
+            visionKitArtifacts: visionKit.artifacts
+        ))
         let catchReadback = RecognitionDiagnostics.catchReadbackJSON(for: context)
         let resultData = try json(resultSummary(
             context: context,
@@ -90,7 +99,7 @@ enum RecognitionEvidenceExporter {
         ))
         let model = try json(modelIdentity(context: context, result: result))
 
-        let payloads: [(String, Data)] = [
+        var payloads: [(String, Data)] = [
             ("build_identity.json", build),
             ("environment.json", environment),
             ("model_identity.json", model),
@@ -100,10 +109,14 @@ enum RecognitionEvidenceExporter {
             ("bbox_contract.json", bbox),
             ("mask_summary.json", mask),
             ("vision_seedbox_diagnostics.json", vision.data),
+            ("vision_foreground_instance_poc.json", foreground.data),
+            ("visionkit_subject_lift_poc.json", visionKit.data),
             ("result_summary.json", resultData),
             ("memory_samples.jsonl", memory),
             ("failures.json", failureData)
         ]
+        payloads.append(contentsOf: foreground.artifacts)
+        payloads.append(contentsOf: visionKit.artifacts)
         let manifest = try json([
             "schema_version": 1,
             "created_at": ISO8601DateFormatter().string(from: .now),
@@ -115,7 +128,10 @@ enum RecognitionEvidenceExporter {
             "privacy": [
                 "original_photo_included": false,
                 "photo_tensor_included": false,
-                "vision_mask_images_included": false,
+                "vision_mask_images_included": !foreground.artifacts.isEmpty || !visionKit.artifacts.isEmpty,
+                "visionkit_subject_image_included": visionKit.artifacts.contains {
+                    URL(fileURLWithPath: $0.0).lastPathComponent == "subject-selected.png"
+                },
                 "location_text_included": false,
                 "story_text_included": false,
                 "credentials_included": false
@@ -258,7 +274,197 @@ enum RecognitionEvidenceExporter {
         return (report, data)
     }
 
-    private static func maskSummary(visionReport: [String: Any]) -> [String: Any] {
+    private static func foregroundDiagnosticEvidence(
+        for context: RecognitionTimingContext
+    ) -> (report: [String: Any], data: Data, artifacts: [(String, Data)]) {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RecognitionEvidence", isDirectory: true)
+            .appendingPathComponent("VisionForegroundInstance", isDirectory: true)
+            .appendingPathComponent(context.attemptID.uuidString.lowercased(), isDirectory: true)
+        let reportURL = directory.appendingPathComponent("vision-foreground-instance-poc.json")
+        let report: [String: Any]
+        let data: Data
+        if let stored = try? Data(contentsOf: reportURL),
+           let decoded = (try? JSONSerialization.jsonObject(with: stored)) as? [String: Any],
+           decoded["attempt_id"] as? String == context.attemptID.uuidString.lowercased(),
+           decoded["photo_sha256"] as? String == context.photoSHA256 {
+            report = decoded
+            data = stored
+        } else {
+            report = [
+                "schema_version": 1,
+                "provider_id": "VNGenerateForegroundInstanceMaskRequest",
+                "status": "NOT_RUN_IN_RECOGNITION_PIPELINE",
+                "attempt_id": context.attemptID.uuidString.lowercased(),
+                "photo_sha256": context.photoSHA256,
+                "source_sha": context.sourceSHA as Any? ?? NSNull(),
+                "production_mask_admitted": false,
+                "automatic_association_status": "NOT_RUN",
+                "mask_pixel_count": NSNull(),
+                "ground_truth_iou_status": "NOT_RUN_NO_REVIEWED_GROUND_TRUTH"
+            ]
+            data = (try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])) ?? Data("{}".utf8)
+        }
+
+        let candidateFiles = report["artifact_files"] as? [[String: Any]] ?? []
+        var artifacts: [(String, Data)] = []
+        for entry in candidateFiles {
+            guard let name = entry["name"] as? String,
+                  name.hasPrefix("foreground-instance-"), name.hasSuffix(".png"),
+                  URL(fileURLWithPath: name).lastPathComponent == name,
+                  let expectedSize = entry["size_bytes"] as? Int,
+                  let expectedSHA = entry["sha256"] as? String,
+                  let bytes = try? Data(contentsOf: directory.appendingPathComponent(name)),
+                  bytes.count == expectedSize,
+                  sha256(bytes) == expectedSHA,
+                  bytes.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+            else { continue }
+            artifacts.append(("vision_foreground_instance/\(name)", bytes))
+        }
+        return (report, data, artifacts)
+    }
+
+    private static func visionKitSubjectLiftEvidence(
+        for context: RecognitionTimingContext
+    ) throws -> (report: [String: Any], data: Data, artifacts: [(String, Data)]) {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RecognitionEvidence", isDirectory: true)
+            .appendingPathComponent("VisionKitSubjectLift", isDirectory: true)
+            .appendingPathComponent(context.attemptID.uuidString.lowercased(), isDirectory: true)
+        let reportURL = directory.appendingPathComponent("visionkit-subject-lift.json")
+        let report: [String: Any]
+        let data: Data
+        if let stored = try? Data(contentsOf: reportURL),
+           let decoded = (try? JSONSerialization.jsonObject(with: stored)) as? [String: Any] {
+            guard decoded["attempt_id"] as? String == context.attemptID.uuidString.lowercased(),
+                  decoded["photo_sha256"] as? String == context.photoSHA256,
+                  decoded["production_mask_admitted"] as? Bool == false
+            else { throw EvidenceDataError.visionKitIdentityMismatch }
+            report = decoded
+            data = stored
+        } else {
+            report = [
+                "schema_version": 1,
+                "status": "NOT_RUN_IN_RECOGNITION_PIPELINE",
+                "attempt_id": context.attemptID.uuidString.lowercased(),
+                "photo_sha256": context.photoSHA256,
+                "source_sha": context.sourceSHA as Any? ?? NSNull(),
+                "interactive_subject_status": "NOT_RUN",
+                "automatic_subject_association_status": "NOT_RUN",
+                "automatic_extraction_status": "NOT_RUN",
+                "mask_restore_status": "NOT_RUN",
+                "production_mask_admitted": false
+            ]
+            data = try json(report)
+        }
+
+        var artifacts: [(String, Data)] = []
+        try appendVisionKitArtifact(
+            report: report,
+            directory: directory,
+            fileKey: "selected_subject_image_file",
+            hashKey: "selected_subject_image_sha256",
+            archivePath: "visionkit_subject_lift/subject-selected.png",
+            expectedFilename: "subject-selected.png",
+            sizeKey: "selected_subject_image_pixel_size",
+            pixelCountKey: nil,
+            statisticsKey: "alpha_statistics",
+            to: &artifacts
+        )
+        try appendVisionKitArtifact(
+            report: report,
+            directory: directory,
+            fileKey: "restored_mask_file",
+            hashKey: "restored_mask_sha256",
+            archivePath: "visionkit_subject_lift/restored-original-alpha-mask.png",
+            expectedFilename: "restored-original-alpha-mask.png",
+            sizeKey: "restored_mask_size",
+            pixelCountKey: "restored_mask_pixel_count",
+            statisticsKey: nil,
+            to: &artifacts
+        )
+        return (report, data, artifacts)
+    }
+
+    private static func appendVisionKitArtifact(
+        report: [String: Any],
+        directory: URL,
+        fileKey: String,
+        hashKey: String,
+        archivePath: String,
+        expectedFilename: String,
+        sizeKey: String,
+        pixelCountKey: String?,
+        statisticsKey: String?,
+        to artifacts: inout [(String, Data)]
+    ) throws {
+        let reportedFilename = report[fileKey]
+        let reportedHash = report[hashKey]
+        guard let filename = reportedFilename as? String else {
+            if (reportedFilename != nil && !(reportedFilename is NSNull))
+                || (reportedHash != nil && !(reportedHash is NSNull)) {
+                throw EvidenceDataError.visionKitArtifactInvalid
+            }
+            return
+        }
+        guard filename == expectedFilename,
+              URL(fileURLWithPath: filename).lastPathComponent == filename,
+              let expectedHash = reportedHash as? String,
+              expectedHash.count == 64,
+              let imageSize = report[sizeKey] as? [String: Any],
+              let widthNumber = imageSize["width"] as? NSNumber,
+              let heightNumber = imageSize["height"] as? NSNumber,
+              let expectedPixelCount = expectedMaskPixelCount(
+                  report: report,
+                  pixelCountKey: pixelCountKey,
+                  statisticsKey: statisticsKey
+              ),
+              widthNumber.intValue > 0,
+              heightNumber.intValue > 0,
+              expectedPixelCount > 0
+        else { throw EvidenceDataError.visionKitArtifactInvalid }
+
+        let bytes: Data
+        do {
+            bytes = try Data(contentsOf: directory.appendingPathComponent(filename))
+        } catch {
+            throw EvidenceDataError.visionKitArtifactInvalid
+        }
+        guard sha256(bytes) == expectedHash,
+              bytes.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.width == widthNumber.intValue,
+              image.height == heightNumber.intValue,
+              image.alphaInfo != .none,
+              image.alphaInfo != .noneSkipFirst,
+              image.alphaInfo != .noneSkipLast
+        else { throw EvidenceDataError.visionKitArtifactInvalid }
+
+        artifacts.append((archivePath, bytes))
+    }
+
+    private static func expectedMaskPixelCount(
+        report: [String: Any],
+        pixelCountKey: String?,
+        statisticsKey: String?
+    ) -> Int? {
+        if let pixelCountKey {
+            return (report[pixelCountKey] as? NSNumber)?.intValue
+        }
+        guard let statisticsKey,
+              let statistics = report[statisticsKey] as? [String: Any]
+        else { return nil }
+        return (statistics["non_transparent_pixel_count"] as? NSNumber)?.intValue
+    }
+
+    private static func maskSummary(
+        visionReport: [String: Any],
+        foregroundReport: [String: Any],
+        foregroundArtifacts: [(String, Data)],
+        visionKitReport: [String: Any],
+        visionKitArtifacts: [(String, Data)]
+    ) -> [String: Any] {
         let qualityModes = visionReport["quality_modes"] as? [[String: Any]] ?? []
         var modeStatuses: [String: String] = [:]
         for mode in qualityModes {
@@ -272,22 +478,42 @@ enum RecognitionEvidenceExporter {
             $0["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"
         }
         let hasForegroundMask = foregroundInstance["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"
-        let maskEmitted = hasSeedBoxMask || hasForegroundMask
+        let foregroundFailure = foregroundReport["failure_code"]
+        let foregroundHasNoFailure = foregroundFailure == nil || foregroundFailure is NSNull
+        let foregroundArtifactNames = foregroundArtifacts.map { URL(fileURLWithPath: $0.0).lastPathComponent }
+        let foregroundCandidateGenerated = (foregroundReport["mask_pixel_count"] as? Int ?? 0) > 0
+            && foregroundHasNoFailure
+            && foregroundArtifactNames.contains("foreground-instance-restored-alpha-mask.png")
+        let visionKitArtifactNames = visionKitArtifacts.map { URL(fileURLWithPath: $0.0).lastPathComponent }
+        let visionKitOriginalMaskGenerated = visionKitArtifactNames.contains("restored-original-alpha-mask.png")
+        let maskEmitted = hasSeedBoxMask || hasForegroundMask || foregroundCandidateGenerated || visionKitOriginalMaskGenerated
         return [
-            "status": maskEmitted
-                ? "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"
-                : (visionReport["status"] as? String ?? "NOT_RUN"),
+            "status": maskEmitted ? "MASK_CANDIDATE_DIAGNOSTIC_ONLY" : (visionReport["status"] as? String ?? "NOT_RUN"),
             "mask_emitted": maskEmitted,
             "bbox_used_as_mask": false,
             "production_mask_admitted": false,
             "vision_diagnostic_report_included": true,
+            "foreground_instance_diagnostic_report_included": true,
+            "foreground_instance_candidate_generated": foregroundCandidateGenerated || hasForegroundMask,
+            "foreground_instance_quality_gate_status": foregroundReport["quality_gate_status"] as? String ?? "NOT_RUN",
+            "foreground_instance_association_status": foregroundReport["automatic_association_status"] as? String ?? "NOT_RUN",
+            "ground_truth_iou_status": foregroundReport["ground_truth_iou_status"] as? String ?? "NOT_RUN_NO_REVIEWED_GROUND_TRUTH",
+            "visionkit_subject_lift_status": visionKitReport["status"] as? String ?? "UNKNOWN",
+            "visionkit_interactive_subject_status": visionKitReport["interactive_subject_status"] as? String ?? "NOT_RUN",
+            "visionkit_automatic_subject_association_status": visionKitReport["automatic_subject_association_status"] as? String ?? "NOT_RUN",
+            "visionkit_automatic_extraction_status": visionKitReport["automatic_extraction_status"] as? String ?? "NOT_RUN",
+            "visionkit_mask_restore_status": visionKitReport["mask_restore_status"] as? String ?? "NOT_RUN",
+            "visionkit_original_mask_candidate_generated": visionKitOriginalMaskGenerated,
+            "visionkit_production_mask_admitted": false,
             "vision_report_status": visionReport["status"] as? String ?? "UNKNOWN",
             "quality_modes": modeStatuses,
-            "foreground_instance_mask_status": foregroundInstance["status"] as? String ?? "NOT_RUN",
+            "foreground_instance_mask_status": foregroundReport["status"] as? String
+                ?? foregroundInstance["status"] as? String
+                ?? "NOT_RUN",
             "ground_truth_quality_evaluation": visionReport["ground_truth_quality_evaluation"] as? String
                 ?? "NOT_RUN_NO_REVIEWED_45_PHOTO_MASK_DATASET",
             "reason": maskEmitted
-                ? "A real Vision mask was exported as QA diagnostic evidence only."
+                ? "A real Vision mask candidate was exported as diagnostic evidence only; production quality and Ground Truth gates remain pending."
                 : "Vision diagnostics did not emit a mask for this attempt."
         ]
     }

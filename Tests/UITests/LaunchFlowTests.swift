@@ -120,11 +120,11 @@ final class LaunchFlowTests: XCTestCase {
         let shouldRunVisionPOC = ProcessInfo.processInfo.environment["YUJIAN_RUN_VISION_POC"] == "1"
         if shouldRunVisionPOC, visionButton.waitForExistence(timeout: 5) {
             visionButton.tap()
-            let visionSummary = app.staticTexts["vision-seedbox-poc-summary"]
+            let visionSummary = app.staticTexts["vision-mask-poc-summary"]
             XCTAssertTrue(visionSummary.waitForExistence(timeout: 300), "Vision did not record a same-attempt Mask result.")
             let maskStatus = app.staticTexts["mask-acceptance-status"]
             XCTAssertTrue(maskStatus.waitForExistence(timeout: 5))
-            if maskStatus.label.contains("真实 Vision Mask") {
+            if maskStatus.label.contains("Vision Mask 候选轮廓") {
                 XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "recognition-result-photo-preview").firstMatch.exists)
                 addScreenshot("real-vision-mask-visible-on-result", from: app)
             } else {

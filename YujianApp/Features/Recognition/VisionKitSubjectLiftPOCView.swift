@@ -18,6 +18,7 @@ struct VisionKitSubjectLiftPOCView: View {
     @State private var evidence: VisionKitSubjectLiftEvidence?
     @State private var selectedSubjectIndices: [Int] = []
     @State private var selectedSubjectPNG: Data?
+    @State private var restoredMaskPNG: Data?
     @State private var liftedSubjectImage: UIImage?
     @State private var archiveURL: URL?
     @State private var imageViewSize = CGSize.zero
@@ -148,6 +149,22 @@ struct VisionKitSubjectLiftPOCView: View {
                         .background(.white, in: RoundedRectangle(cornerRadius: 16))
 
                         Button {
+                            Task { await extractAutomaticallyMatchedSubject() }
+                        } label: {
+                            Label("按 DET_FISH BBOX 自动关联并提取", systemImage: "scope")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(
+                            isAnalyzing
+                                || isExtracting
+                                || hasAttemptedExtraction
+                                || evidence?.automaticSubjectAssociationStatus != "GEOMETRY_MATCHED_AUTOMATIC_SELECTION_UNVALIDATED"
+                                || evidence?.automaticSubjectAssociation?.selectedSubjectIndices.count != 1
+                        )
+                        .accessibilityIdentifier("visionkit-extract-automatically-associated-subject")
+
+                        Button {
                             captureHighlightedSubjects()
                         } label: {
                             Label("读取长按高亮 Subject", systemImage: "hand.tap")
@@ -193,6 +210,28 @@ struct VisionKitSubjectLiftPOCView: View {
                                     .font(.caption2.monospaced())
                                     .accessibilityIdentifier("visionkit-alpha-summary")
                             }
+                            if let evidence {
+                                Text("原图 Mask：\(evidence.maskRestoreStatus ?? "NOT_RUN") · 坐标：\(evidence.restoredMaskCoordinateMapping ?? "NOT_RUN")")
+                                    .font(.caption2.monospaced())
+                                    .accessibilityIdentifier("visionkit-original-mask-restore-status")
+                            }
+                        }
+                        .padding(14)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                    }
+
+                    if let restoredMaskPNG, let restoredMaskImage = UIImage(data: restoredMaskPNG) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("原始照片坐标下的透明 Mask（诊断结果）")
+                                .font(.headline)
+                            Image(uiImage: restoredMaskImage)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: .infinity)
+                                .frame(maxHeight: 330)
+                                .padding(8)
+                                .background(Color.gray.opacity(0.2), in: RoundedRectangle(cornerRadius: 14))
+                                .accessibilityIdentifier("visionkit-restored-original-alpha-mask")
                         }
                         .padding(14)
                         .background(.white, in: RoundedRectangle(cornerRadius: 16))
@@ -294,7 +333,9 @@ struct VisionKitSubjectLiftPOCView: View {
             }
             Text("Subject bounds 类型只表示几何区域；公开 API 不提供鱼类语义分类。")
                 .foregroundStyle(.secondary)
-            Text("自动 BBOX 关联：待验 · 原图 Mask 恢复：待验 · FishPath：未生成")
+            Text("BBOX 关联：\(evidence.automaticSubjectAssociationStatus) · 原图 Mask 恢复：\(evidence.maskRestoreStatus ?? "NOT_RUN") · FishPath：未生成")
+                .foregroundStyle(.secondary)
+            Text("无需用户点选的 image(for:)：\(evidence.automaticExtractionStatus ?? "NOT_RUN")")
                 .foregroundStyle(.secondary)
             if let failure = evidence.failure {
                 Text("失败代码：\(failure.errorDomain) · \(failure.errorCode)")
@@ -320,6 +361,7 @@ struct VisionKitSubjectLiftPOCView: View {
             ) {
                 evidence = previous.evidence
                 selectedSubjectPNG = previous.png
+                restoredMaskPNG = previous.restoredMaskPNG
                 liftedSubjectImage = previous.png.flatMap(UIImage.init(data:))
                 selectedSubjectIndices = previous.evidence.selectedSubjectIndices
                 hasAttemptedExtraction = previous.evidence.extractionStatus != "NOT_STARTED"
@@ -383,6 +425,23 @@ struct VisionKitSubjectLiftPOCView: View {
         }
     }
 
+    private func extractAutomaticallyMatchedSubject() async {
+        guard !isAnalyzing, !isExtracting, !hasAttemptedExtraction,
+              var evidence,
+              evidence.automaticSubjectAssociationStatus == "GEOMETRY_MATCHED_AUTOMATIC_SELECTION_UNVALIDATED",
+              let subjectIndex = evidence.automaticSubjectAssociation?.selectedSubjectIndices.first
+        else { return }
+        selectedSubjectIndices = [subjectIndex]
+        evidence.selectedSubjectIndices = selectedSubjectIndices
+        evidence.selectionMethod = "DET_FISH_BBOX_GEOMETRY_MATCHER_NO_USER_SELECTION"
+        evidence.interactiveSubjectStatus = "NO_USER_SELECTION_AUTOMATIC_ROUTE_ATTEMPTED"
+        evidence.automaticExtractionStatus = "IMAGE_FOR_ATTEMPT_STARTED"
+        self.evidence = evidence
+        do { try persistEvidence() }
+        catch { errorMessage = "自动关联诊断无法写入本机 Evidence：\(error.localizedDescription)" }
+        await extractSelectedSubject(selectionMethod: "DET_FISH_BBOX_GEOMETRY_MATCHER_NO_USER_SELECTION")
+    }
+
     private func captureHighlightedSubjects() {
         guard !hasAttemptedExtraction else { return }
         let highlighted = interaction.highlightedSubjects
@@ -408,7 +467,7 @@ struct VisionKitSubjectLiftPOCView: View {
         catch { errorMessage = "选择诊断无法写入本机 Evidence：\(error.localizedDescription)" }
     }
 
-    private func extractSelectedSubject() async {
+    private func extractSelectedSubject(selectionMethod: String? = nil) async {
         guard !isExtracting, !hasAttemptedExtraction, !selectedSubjectIndices.isEmpty, var evidence else { return }
         hasAttemptedExtraction = true
         isExtracting = true
@@ -422,13 +481,15 @@ struct VisionKitSubjectLiftPOCView: View {
                 interaction: interaction
             )
             selectedSubjectPNG = output.pngData
+            restoredMaskPNG = output.restoration.transparentPNG
             liftedSubjectImage = output.image
+            let wasAutomaticallyAssociated = selectionMethod == "DET_FISH_BBOX_GEOMETRY_MATCHER_NO_USER_SELECTION"
             evidence.status = output.alpha.nonTransparentPixelCount > 0
                 ? "SUBJECT_PNG_READY_DIAGNOSTIC_ONLY"
                 : "SUBJECT_PNG_EMPTY_ALPHA"
-            evidence.interactiveSubjectStatus = output.alpha.nonTransparentPixelCount > 0
-                ? "OUTPUT_READY_PENDING_USER_VISUAL_REVIEW"
-                : "FAILED_EMPTY_ALPHA"
+            evidence.interactiveSubjectStatus = wasAutomaticallyAssociated
+                ? (output.alpha.nonTransparentPixelCount > 0 ? "NO_USER_SELECTION_SUBJECT_PNG_READY" : "NO_USER_SELECTION_EMPTY_ALPHA")
+                : (output.alpha.nonTransparentPixelCount > 0 ? "OUTPUT_READY_PENDING_USER_VISUAL_REVIEW" : "FAILED_EMPTY_ALPHA")
             evidence.extractionStatus = output.alpha.nonTransparentPixelCount > 0
                 ? "IMAGE_FOR_RETURNED_PNG"
                 : "EMPTY_ALPHA"
@@ -437,6 +498,16 @@ struct VisionKitSubjectLiftPOCView: View {
             evidence.pngEncodingDurationMilliseconds = output.pngEncodingDurationMilliseconds
             evidence.alphaAnalysisDurationMilliseconds = output.alphaAnalysisDurationMilliseconds
             evidence.selectedSubjectIndices = selectedSubjectIndices
+            if let selectionMethod {
+                evidence.selectionMethod = selectionMethod
+            }
+            if selectionMethod == "DET_FISH_BBOX_GEOMETRY_MATCHER_NO_USER_SELECTION" {
+                evidence.automaticExtractionStatus = output.alpha.nonTransparentPixelCount > 0
+                    ? "IMAGE_FOR_RETURNED_WITHOUT_USER_SELECTION"
+                    : "IMAGE_FOR_RETURNED_EMPTY_ALPHA"
+            } else if evidence.automaticExtractionStatus == nil {
+                evidence.automaticExtractionStatus = "NOT_RUN"
+            }
             evidence.selectedSubjectImageFile = "subject-selected.png"
             evidence.selectedSubjectImageSha256 = VisionKitSubjectLiftProvider.sha256(output.pngData)
             evidence.selectedSubjectImagePixelSize = SizeEvidence(
@@ -444,6 +515,18 @@ struct VisionKitSubjectLiftPOCView: View {
                 height: output.alpha.height
             )
             evidence.alphaStatistics = output.alpha
+            evidence.maskRestoreStatus = output.restoration.status
+            evidence.restoredMaskCoordinateMapping = output.restoration.coordinateMapping
+            evidence.restoredMaskSize = SizeEvidence(
+                width: output.restoration.width,
+                height: output.restoration.height
+            )
+            evidence.restoredMaskPixelCount = output.restoration.nonTransparentPixelCount
+            evidence.restoredMaskBounds = output.restoration.nonTransparentBounds
+            evidence.restoredMaskFile = output.restoration.transparentPNG == nil
+                ? nil
+                : "restored-original-alpha-mask.png"
+            evidence.restoredMaskSha256 = output.restoration.transparentPNG.map(VisionKitSubjectLiftProvider.sha256)
             evidence.manualVisualReviewStatus = "PENDING_USER_ON_DEVICE"
             evidence.failure = output.alpha.nonTransparentPixelCount > 0
                 ? nil
@@ -455,12 +538,15 @@ struct VisionKitSubjectLiftPOCView: View {
             self.evidence = evidence
             try persistEvidence()
             statusMessage = output.alpha.nonTransparentPixelCount > 0
-                ? "透明 PNG 与 Alpha 统计已保存；请人工检查鱼头、鱼尾和鱼鳍后再登记真机结果。"
+                ? "Subject PNG 与 Alpha 已保存；原图 Mask 恢复状态：\(output.restoration.status)。需在真实 iPhone 核实裁剪坐标后才能显示轮廓。"
                 : "PNG 没有非透明像素；未绘制或登记任何轮廓。"
         } catch {
             evidence.status = "SUBJECT_EXTRACTION_FAILED"
             evidence.extractionStatus = "FAILED"
             evidence.interactiveSubjectStatus = "EXTRACTION_FAILED"
+            if selectionMethod == "DET_FISH_BBOX_GEOMETRY_MATCHER_NO_USER_SELECTION" {
+                evidence.automaticExtractionStatus = "IMAGE_FOR_FAILED"
+            }
             evidence.failure = VisionKitFailureEvidence(
                 errorDomain: (error as NSError).domain,
                 errorCode: (error as NSError).code,
@@ -477,7 +563,8 @@ struct VisionKitSubjectLiftPOCView: View {
         guard let evidence else { return }
         archiveURL = try VisionKitSubjectLiftEvidenceStore.persist(
             evidence: evidence,
-            selectedSubjectPNG: selectedSubjectPNG
+            selectedSubjectPNG: selectedSubjectPNG,
+            restoredMaskPNG: restoredMaskPNG
         )
         exportFilename = archiveURL?.lastPathComponent ?? "visionkit-subject-lift.zip"
     }

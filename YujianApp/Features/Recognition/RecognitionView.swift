@@ -369,10 +369,10 @@ struct RecognitionView: View {
                     .accessibilityIdentifier("classifier-tensor-contract")
             }
             if let visionPOCSummary {
-                Text("Vision SeedBox POC：\(visionPOCSummary)")
+                Text("Vision Mask POC：\(visionPOCSummary)")
                     .font(.caption2.monospaced())
                     .foregroundStyle(AppPalette.mistBlueGray)
-                    .accessibilityIdentifier("vision-seedbox-poc-summary")
+                    .accessibilityIdentifier("vision-mask-poc-summary")
             }
             if result.predictions.first != nil {
                 Button {
@@ -426,7 +426,7 @@ struct RecognitionView: View {
             hasRunVisionPOC: currentRecognition?.timingContext.attemptID == visionPOCAttemptID,
             onRunVisionMaskDiagnostics: {
                 guard let currentRecognition else { return }
-                await runVisionSeedBoxPOC(photo: photo, result: currentRecognition)
+                await runVisionForegroundMaskPOC(photo: photo, result: currentRecognition)
             }
         )
     }
@@ -580,6 +580,29 @@ struct RecognitionView: View {
                 runtimeErrorMessage = error.localizedDescription
             }
         }
+    }
+
+    @MainActor
+    private func runVisionForegroundMaskPOC(photo: PhotoDraft, result: NativeRecognitionResult) async {
+        guard !isRunningVisionPOC,
+              selectedPhoto?.id == photo.id,
+              recognitionResult?.timingContext.attemptID == result.timingContext.attemptID,
+              visionPOCAttemptID != result.timingContext.attemptID
+        else { return }
+        visionPOCAttemptID = result.timingContext.attemptID
+        isRunningVisionPOC = true
+        defer { isRunningVisionPOC = false }
+
+        let summary = await VisionForegroundMaskPOCRunner.run(photo: photo, result: result)
+        let overlayData = VisionForegroundMaskPOCRunner.displayableOverlayData(
+            attemptID: result.timingContext.attemptID,
+            expectedPhotoSHA256: result.timingContext.photoSHA256
+        )
+        guard selectedPhoto?.id == photo.id,
+              recognitionResult?.timingContext.attemptID == result.timingContext.attemptID
+        else { return }
+        visionPOCSummary = summary
+        visionOverlayData = overlayData
     }
 
     @MainActor
