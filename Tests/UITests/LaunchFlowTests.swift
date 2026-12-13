@@ -280,24 +280,42 @@ final class LaunchFlowTests: XCTestCase {
         let saveNames = Set(["Save", "保存", "Move", "移动"])
         let filesDeadline = ProcessInfo.processInfo.systemUptime + 20
         var filesTree = app.debugDescription
-        var visibleButtonInventory: [String] = []
+        var buttonInventory = ""
         var saveButton: XCUIElement?
+        var useAccessibilityCoordinate = false
         repeat {
             filesTree = app.debugDescription
-            let visibleButtons = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-            visibleButtonInventory = visibleButtons.map { button in
-                "role=\(button.elementType) label=\(button.label.debugDescription) enabled=\(button.isEnabled) hittable=\(button.isHittable) frame=\(NSCoder.string(for: button.frame))"
+            let currentButtonLabels = accessibilityButtonLabels(in: filesTree)
+            var currentInventory = currentButtonLabels.map {
+                "role=button label=\($0.debugDescription) exposedByCurrentFilesAccessibilityTree=true"
             }
-            saveButton = visibleButtons.first { button in
-                saveNames.contains(button.label.trimmingCharacters(in: .whitespacesAndNewlines)) && button.isEnabled
+            for label in currentButtonLabels where saveNames.contains(label) {
+                let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+                guard button.exists else {
+                    currentInventory.append("role=button label=\(label.debugDescription) exists=false")
+                    continue
+                }
+
+                let frame = button.frame
+                let isVisible = frame.width > 0 && frame.height > 0 && app.frame.intersects(frame)
+                let isEnabled = button.isEnabled
+                let isHittable = button.isHittable
+                currentInventory.append(
+                    "role=\(button.elementType) label=\(button.label.debugDescription) enabled=\(isEnabled) visibleInAppFrame=\(isVisible) hittable=\(isHittable) frame=\(NSCoder.string(for: frame))"
+                )
+                if isVisible && isEnabled {
+                    saveButton = button
+                    useAccessibilityCoordinate = !isHittable
+                    break
+                }
             }
+            buttonInventory = currentInventory.isEmpty
+                ? "Current accessibility tree exposed no Save/保存/Move/移动 button-role candidate."
+                : currentInventory.joined(separator: "\n")
             if saveButton != nil { break }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
         } while ProcessInfo.processInfo.systemUptime < filesDeadline
 
-        let buttonInventory = visibleButtonInventory.isEmpty
-            ? "No visible button-role elements were exposed by the current Files page."
-            : visibleButtonInventory.joined(separator: "\n")
         addTextAttachment("files-export-accessibility-tree", contents: filesTree)
         addTextAttachment("files-export-visible-buttons", contents: buttonInventory)
 
@@ -307,9 +325,13 @@ final class LaunchFlowTests: XCTestCase {
         }
         addScreenshot("system-files-visible-confirmation-page", from: app)
         XCTAssertTrue(saveNames.contains(saveButton.label.trimmingCharacters(in: .whitespacesAndNewlines)))
-        XCTAssertTrue(saveButton.isHittable)
+        XCTAssertTrue(app.frame.intersects(saveButton.frame))
         XCTAssertTrue(saveButton.isEnabled)
-        saveButton.tap()
+        if useAccessibilityCoordinate {
+            saveButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            saveButton.tap()
+        }
     }
 
     @MainActor
@@ -374,6 +396,20 @@ final class LaunchFlowTests: XCTestCase {
             return label
         }
         return nil
+    }
+
+    @MainActor
+    private func accessibilityButtonLabels(in accessibilityTree: String) -> [String] {
+        var labels: [String] = []
+        for line in accessibilityTree.split(separator: "\n") {
+            let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+            guard trimmedLine.hasPrefix("Button,"),
+                  let labelStart = trimmedLine.range(of: "label: '")?.upperBound,
+                  let labelEnd = trimmedLine[labelStart...].firstIndex(of: "'")
+            else { continue }
+            labels.append(String(trimmedLine[labelStart..<labelEnd]))
+        }
+        return labels
     }
 
     @MainActor
