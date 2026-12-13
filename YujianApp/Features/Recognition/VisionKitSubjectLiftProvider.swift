@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 import UIKit
-import VisionKit
+@preconcurrency import VisionKit
 import YujianDomain
 
 @available(iOS 17.0, *)
