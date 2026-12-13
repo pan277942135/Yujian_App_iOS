@@ -257,9 +257,9 @@ final class LaunchFlowTests: XCTestCase {
             location.tap()
         }
 
-        let saveNames = ["Save", "保存"]
+        let saveNames = ["Save", "保存", "Move", "移动"]
         let saveButton = app.buttons.matching(NSPredicate(format: "label IN %@", saveNames)).firstMatch
-        XCTAssertTrue(saveButton.waitForExistence(timeout: 20), "The system Files export sheet did not expose its Save action.")
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 20), "The system Files export sheet did not expose its save or move action.")
         saveButton.tap()
     }
 
