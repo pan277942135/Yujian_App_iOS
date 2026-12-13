@@ -13,6 +13,46 @@ enum VisionSeedBoxPOCRunner {
     private static let assetStatusQueryMaxMilliseconds = 2_000
     private static let assetReadyWaitMaxMilliseconds = 8_000
 
+    static func displayableOverlayData(
+        attemptID: UUID,
+        expectedPhotoSHA256: String
+    ) -> Data? {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RecognitionEvidence", isDirectory: true)
+            .appendingPathComponent("VisionSeedBoxPOC", isDirectory: true)
+            .appendingPathComponent(attemptID.uuidString.lowercased(), isDirectory: true)
+        let reportURL = directory.appendingPathComponent("vision-seedbox-poc.json")
+        guard let data = try? Data(contentsOf: reportURL),
+              let report = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (report["attempt_id"] as? String)?.lowercased() == attemptID.uuidString.lowercased(),
+              report["photo_sha256"] as? String == expectedPhotoSHA256
+        else {
+            return nil
+        }
+
+        var overlayNames: [String] = []
+        let qualityModes = report["quality_modes"] as? [[String: Any]] ?? []
+        overlayNames.append(contentsOf: qualityModes.compactMap { mode in
+            guard mode["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY" else { return nil }
+            return mode["overlay_file"] as? String
+        })
+        if let foreground = report["foreground_instance_mask"] as? [String: Any],
+           foreground["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY",
+           let name = foreground["overlay_file"] as? String {
+            overlayNames.append(name)
+        }
+
+        for name in overlayNames where name.hasPrefix("overlay-") && name.hasSuffix(".png")
+            && URL(fileURLWithPath: name).lastPathComponent == name {
+            let overlayURL = directory.appendingPathComponent(name)
+            guard let overlayData = try? Data(contentsOf: overlayURL),
+                  overlayData.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+            else { continue }
+            return overlayData
+        }
+        return nil
+    }
+
     static func run(photo: PhotoDraft, result: NativeRecognitionResult) async -> String {
         let context = result.timingContext
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

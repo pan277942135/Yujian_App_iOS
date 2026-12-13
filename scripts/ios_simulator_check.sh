@@ -208,6 +208,12 @@ wait "$simulator_boot_pid"
 simulator_boot_completed_at="$(cat "$artifact_directory/simulator-boot-completed-epoch.txt")"
 printf 'simulator_boot\t%s\n' "$((simulator_boot_completed_at - simulator_boot_started_at))" >> "$timing_file"
 
+begin_phase import_licensed_photo_into_simulator_library
+xcrun simctl addmedia "$device_id" "$repo_root/Tests/UITests/Resources/yellow_catfish_cc_by_3_0.jpg"
+printf 'Imported the licensed CC-BY-3.0 fish photo into the Simulator Photos library for the system PhotosPicker UI flow.\n' \
+  | tee "$artifact_directory/photos-picker-fixture-import.log"
+finish_phase
+
 rm -rf "$artifact_directory/YujianApp.xcresult"
 test_bundle="$derived_data_directory/Build/Products/Debug-iphonesimulator/YujianAppUITests-Runner.app/PlugIns/YujianAppUITests.xctest"
 ui_test_binary="$(resolve_test_binary "$test_bundle")"
@@ -415,9 +421,9 @@ fi
 
 evidence_directory="$app_container/Documents/RecognitionEvidence"
 begin_phase evidence_copy_validation_and_preprocessing_experiments
-evidence_file="$(find "$evidence_directory" -maxdepth 1 -type f -name 'recognition-evidence-*.zip' -print -quit 2>/dev/null || true)"
+evidence_file="$(find "$evidence_directory/Confirmed" -maxdepth 1 -type f -name 'recognition-evidence-*.zip' -print -quit 2>/dev/null || true)"
 if [[ -z "$evidence_file" ]]; then
-  printf 'The model-result UI test did not persist an Evidence ZIP in the Simulator app container.\n' >&2
+  printf 'The PhotosPicker recognition flow did not persist a confirmed same-attempt Evidence ZIP in the Simulator app container.\n' >&2
   exit 4
 fi
 mkdir -p "$artifact_directory/evidence"

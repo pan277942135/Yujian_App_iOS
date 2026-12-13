@@ -24,19 +24,34 @@ struct RecognitionEvidenceDocument: FileDocument {
 }
 
 enum RecognitionEvidenceExporter {
-    static func persistForUITest(_ document: RecognitionEvidenceDocument, filename: String) throws -> URL {
-        guard ProcessInfo.processInfo.arguments.contains("--recognition-test-export-evidence") else {
+    static func persistConfirmedRecognitionEvidence(
+        context: RecognitionTimingContext,
+        result: NativeRecognitionResult
+    ) async throws -> URL {
+        guard RecognitionDiagnostics.catchReadbackJSON(for: context) != nil else {
             throw EvidenceDataError.timingUnavailable
         }
+        let export = try await build(context: context, result: result, failureCode: nil)
         let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let evidenceDirectory = documentsURL.appendingPathComponent("RecognitionEvidence", isDirectory: true)
+        let evidenceDirectory = documentsURL
+            .appendingPathComponent("RecognitionEvidence", isDirectory: true)
+            .appendingPathComponent("Confirmed", isDirectory: true)
         try FileManager.default.createDirectory(
             at: evidenceDirectory,
             withIntermediateDirectories: true
         )
-        let destination = evidenceDirectory.appendingPathComponent(filename)
-        try document.data.write(to: destination, options: .atomic)
+        let destination = evidenceDirectory.appendingPathComponent(export.filename)
+        try export.document.data.write(to: destination, options: .atomic)
         return destination
+    }
+
+    static func confirmedEvidenceURL(attemptID: String) -> URL? {
+        guard let uuid = UUID(uuidString: attemptID) else { return nil }
+        let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return documentsURL
+            .appendingPathComponent("RecognitionEvidence", isDirectory: true)
+            .appendingPathComponent("Confirmed", isDirectory: true)
+            .appendingPathComponent("recognition-evidence-\(uuid.uuidString.prefix(8).lowercased()).zip")
     }
 
     static func build(

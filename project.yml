@@ -49,8 +49,6 @@ targets:
     platform: iOS
     sources:
       - path: Tests/UITests
-      - path: Tests/UITests/Resources/yellow_catfish_cc_by_3_0.jpg
-        buildPhase: resources
     dependencies:
       - target: YujianApp
     settings:
