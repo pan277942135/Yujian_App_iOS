@@ -157,21 +157,7 @@ struct RecognitionView: View {
             }
             .sheet(isPresented: $showCatchForm) {
                 if let selectedPhoto {
-                    let currentRecognition = RecognitionAdmission.isEnabled
-                        && recognitionResult?.predictions.isEmpty == false
-                        ? recognitionResult
-                        : nil
-                    CatchComposerView(
-                        photo: selectedPhoto,
-                        recognition: currentRecognition,
-                        maskOverlayData: currentRecognition == nil ? nil : visionOverlayData,
-                        visionPOCSummary: currentRecognition == nil ? nil : visionPOCSummary,
-                        isRunningVisionPOC: isRunningVisionPOC,
-                        onRunVisionMaskDiagnostics: {
-                            guard let currentRecognition else { return }
-                            await runVisionSeedBoxPOC(photo: selectedPhoto, result: currentRecognition)
-                        }
-                    )
+                    catchComposer(for: selectedPhoto)
                 }
             }
             .alert("相机不可用", isPresented: $showCameraUnavailable) {
@@ -423,6 +409,25 @@ struct RecognitionView: View {
         )
     }
 
+    @ViewBuilder
+    private func catchComposer(for photo: PhotoDraft) -> some View {
+        let currentRecognition = RecognitionAdmission.isEnabled
+            && recognitionResult?.predictions.isEmpty == false
+            ? recognitionResult
+            : nil
+        CatchComposerView(
+            photo: photo,
+            recognition: currentRecognition,
+            maskOverlayData: currentRecognition == nil ? nil : visionOverlayData,
+            visionPOCSummary: currentRecognition == nil ? nil : visionPOCSummary,
+            isRunningVisionPOC: isRunningVisionPOC,
+            onRunVisionMaskDiagnostics: {
+                guard let currentRecognition else { return }
+                await runVisionSeedBoxPOC(photo: photo, result: currentRecognition)
+            }
+        )
+    }
+
     @MainActor
     private func prepareEvidenceExport() async {
         guard let context = lastEvidenceContext, !isPreparingEvidence else { return }
@@ -574,9 +579,9 @@ struct RecognitionView: View {
         }
     }
 
-    #if compiler(>=6.2)
     @MainActor
     private func runVisionSeedBoxPOC(photo: PhotoDraft, result: NativeRecognitionResult) async {
+        #if compiler(>=6.2)
         guard !isRunningVisionPOC,
               selectedPhoto?.id == photo.id,
               recognitionResult?.timingContext.attemptID == result.timingContext.attemptID
@@ -617,8 +622,11 @@ struct RecognitionView: View {
         else { return }
         visionPOCSummary = summary
         visionOverlayData = overlayData
+        #else
+        _ = photo
+        _ = result
+        #endif
     }
-    #endif
 
     private func recognitionStatusText(_ status: RecognitionStatus) -> String {
         switch status {
