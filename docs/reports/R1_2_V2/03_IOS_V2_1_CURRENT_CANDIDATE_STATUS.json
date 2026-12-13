@@ -1,14 +1,19 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "recorded_at_utc": "2026-12-13",
   "candidate": {
     "repository": "pan277942135/Yujian_App_iOS",
+    "repository_public": true,
     "branch": "codex/yujian-r1-2-v2",
-    "source_sha": "5029b12b139ebaf45a6bdb29eb8bd908345d4002",
-    "source_sha_scope": "application source tree under test; this report-only commit does not alter it",
-    "tree_sha": "ee9160cf7a59298f6082700c422bd5c648b306de",
-    "simulator_pr_merge_sha": "df0a17600e13fa16a9c3abd7bc1d1138278d5093",
-    "simulator_merge_tree_matches_candidate": true
+    "pr_number": 1,
+    "pr_state": "OPEN",
+    "pr_base": "main",
+    "head_sha": "e6d5ba7c31fe2d58db43bbdd5ef6b6b518c44ae4",
+    "tree_sha": "65006c5be5bb0a3afd7f843af672b9cb8c0295b3",
+    "simulator_actions_merge_sha": "19cae0fa3e505118896aff472b9f394a2adc0d80",
+    "simulator_merge_tree_matches_head": true,
+    "application_source_sha": "5029b12b139ebaf45a6bdb29eb8bd908345d4002",
+    "app_subtree_unchanged_since_application_source_sha": true
   },
   "states": {
     "ios_recognition_record_flow": "IOS_RECOGNITION_RECORD_FLOW_PASS_MASK_PENDING",
@@ -18,51 +23,124 @@
     "ios_mask": "IOS_MASK_PENDING",
     "ios_full_acceptance_pass": false,
     "ios_device_build": "C_DEVICE_BUILD_PASS_SIGNING_BLOCKED",
+    "ios_signing": "IOS_SIGNING_PENDING",
     "ios_testflight": "IOS_TESTFLIGHT_DEFERRED",
-    "android_parity": "ANDROID_PARITY_PAUSED_BY_SCOPE"
+    "android_parity": "ANDROID_PARITY_PAUSED_BY_SCOPE",
+    "current_exact_source_ci": "IOS_EXACT_SOURCE_CI_PASS",
+    "historical_d4_ci": "D4_CI_PASS"
   },
   "recognition_evidence": {
-    "attempt_id": "39b48545-ad6f-47f7-b728-9fe4d03b5687",
     "photo_sha256": "359087f7343aa8df3b78fd1431dee57c2a6298f75e2acbab7a768fc3383afbb5",
-    "detector": {
-      "model": "DET_FISH v0.3",
-      "runtime": "onnxruntime_objc 1.29.0",
-      "model_sha256": "98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1",
-      "confidence": 0.84149169921875,
-      "detection_count": 1
+    "fast": {
+      "run_id": 49082086832,
+      "artifact_id": 16663266664,
+      "source_head_sha": "e6d5ba7c31fe2d58db43bbdd5ef6b6b518c44ae4",
+      "artifact_source_sha": "19cae0fa3e505118896aff472b9f394a2adc0d80",
+      "conclusion": "success",
+      "attempt_id": "7a57164b-3373-4f17-a947-cc82854cde60",
+      "zip_sha256": "667e3117f87abac110af5531038b2851a5b330c3e0f67af731a5c6b339fdde71",
+      "zip_crc_pass": true,
+      "manifest_inventory_and_hashes_pass": true,
+      "evidence_validator_valid": true,
+      "detector": {
+        "model_id": "DET_FISH_v0.3",
+        "model_sha256": "98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1",
+        "detection_count": 1,
+        "confidence": 0.84149169921875
+      },
+      "classifier": {
+        "model_id": "MODEL_CROP_M1_v0.2",
+        "runtime": "TensorFlowLiteSwift 2.17.0",
+        "model_sha256": "29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18",
+        "top_k": [
+          {
+            "species_key": "yellow_catfish",
+            "name_zh": "黄骨鱼",
+            "class_index": 14,
+            "confidence": 0.9855412840843201
+          },
+          {
+            "species_key": "chinese_catfish",
+            "name_zh": "鲶鱼",
+            "class_index": 3,
+            "confidence": 0.004533804953098297
+          },
+          {
+            "species_key": "snakehead",
+            "name_zh": "黑鱼",
+            "class_index": 11,
+            "confidence": 0.003548799315467477
+          }
+        ],
+        "logit_count": 15
+      },
+      "saved_species_key": "bighead_carp",
+      "saved_species_name_zh": "鳙鱼",
+      "relaunch_readback_confirmed": true,
+      "zip_reopened_after_files_export": true,
+      "attempt_photo_sha_match_in_reopened_preview": true,
+      "timing_record_count": 31,
+      "memory_sample_count": 11,
+      "mask_emitted_in_this_attempt": false,
+      "zip_path": "/workspace/Yujian_iOS_delivery_e6d5ba7_fast/artifacts/evidence/recognition-evidence.zip",
+      "screenshots": {
+        "photos_picker": "artifacts/screenshots/BCEBF968-FC7C-4E98-B186-D8161B58A6E1.png",
+        "result": "artifacts/screenshots/0DB99EB8-0047-41CA-8673-A831F9807954.png",
+        "editable_result": "artifacts/screenshots/68F9BC49-283E-4CC5-9F42-D2B56D2D9D22.png",
+        "saved_before_relaunch": "artifacts/screenshots/68D5B62E-2AF2-4188-B4E6-4EB23EA1D58E.png",
+        "readback_after_relaunch": "artifacts/screenshots/DABB301A-A419-4D2B-AB20-884461516938.png",
+        "files_button_inventory": "artifacts/screenshots/BDD3A741-383B-49BE-94F4-6A7A995D67D6.txt",
+        "files_confirmation": "artifacts/screenshots/659596EF-7B24-4E02-B484-12923344A358.png",
+        "reopened_zip": "artifacts/screenshots/A8CF6EF5-0BB7-4398-A751-D4CDADCD19FD.png"
+      },
+      "tests": {
+        "unit_tests_passed": 4,
+        "ui_tests_passed": 5,
+        "real_photos_picker_flow_passed": true
+      }
     },
-    "classifier": {
-      "model": "MODEL_CROP_M1 v0.2",
-      "runtime": "TensorFlowLiteSwift 2.17.0",
-      "model_sha256": "29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18",
-      "top_k": [
-        {"species_key": "yellow_catfish", "name_zh": "黄骨鱼", "class_index": 14, "confidence": 0.9855412840843201},
-        {"species_key": "chinese_catfish", "name_zh": "鲶鱼", "class_index": 3, "confidence": 0.004533804953098297},
-        {"species_key": "snakehead", "name_zh": "黑鱼", "class_index": 11, "confidence": 0.003548799315467477}
-      ],
-      "logit_count": 15
-    },
-    "saved_species_key": "bighead_carp",
-    "saved_species_name_zh": "鳙鱼",
-    "readback_confirmed": true,
-    "delivered_zip_source_run_id": 49072939297,
-    "delivered_zip_source_artifact_id": 16659261997,
-    "evidence_zip_sha256": "8ca897da9050366be26cbad4cc89128ea3dcdefe08e427c1b457d0a6568de696",
-    "evidence_zip_valid": true,
-    "full_run_separate_evidence": {
-      "attempt_id": "fa9f9d41-1422-46d5-bdbc-d488b6a66b2c",
+    "full": {
+      "run_id": 49082086822,
+      "artifact_id": 16663710944,
+      "source_head_sha": "e6d5ba7c31fe2d58db43bbdd5ef6b6b518c44ae4",
+      "artifact_source_sha": "19cae0fa3e505118896aff472b9f394a2adc0d80",
+      "conclusion": "success",
+      "attempt_id": "2a0de505-b7cf-41ec-8514-a7651b9f08ee",
       "photo_sha256": "359087f7343aa8df3b78fd1431dee57c2a6298f75e2acbab7a768fc3383afbb5",
-      "zip_sha256": "7f1f4bfc3af00fd80efd69582402e9ea02abb1f868be1ca8b393261a8848ec1c",
-      "zip_valid": true
-    },
-    "original_photo_included": false
+      "zip_sha256": "6d59ff06bb9bd6a5eca8d940d846010bc3d9601df85b6c7d787cc9b31597e951",
+      "zip_crc_and_manifest_hashes_pass": true,
+      "evidence_validator_valid": true,
+      "saved_species_key": "bighead_carp",
+      "relaunch_readback_confirmed": true,
+      "ui_tests_passed": 5,
+      "unit_tests_passed": 4,
+      "timing_record_count": 31
+    }
+  },
+  "files_export_fix": {
+    "candidate_sha": "e6d5ba7c31fe2d58db43bbdd5ef6b6b518c44ae4",
+    "accessibility_button_role_enumerated": true,
+    "supported_labels": [
+      "Save",
+      "保存",
+      "Move",
+      "移动"
+    ],
+    "checks_enabled_and_visible": true,
+    "observed_button_label": "Move",
+    "observed_enabled": true,
+    "observed_visible": true,
+    "observed_hittable": true,
+    "zip_read_back_from_files_export_url": true,
+    "attempt_id_photo_sha_and_manifest_preview_assertions_pass": true,
+    "obsolete_failure_source_sha": "3bcef9544ee5981c03c8b5f4c0e6b52f3c553186",
+    "obsolete_failure_cause": "the XCUITest filtered out a visible Files Move button because isHittable was false in that accessibility snapshot"
   },
   "vision_evidence": {
-    "attempt_id": "581e71a3-d3c4-4d0e-bd2b-9a7d35fb2f58",
+    "diagnostic_attempt_id": "581e71a3-d3c4-4d0e-bd2b-9a7d35fb2f58",
     "photo_sha256": "359087f7343aa8df3b78fd1431dee57c2a6298f75e2acbab7a768fc3383afbb5",
     "seedbox_asset_status_after_wait": "notReady",
-    "asset_wait_ms": 120008.97145833324,
-    "deadline_overrun_ms": 8.97145833324,
+    "asset_wait_ms": 120008.971,
     "status_query_count": 232,
     "max_status_query_ms": 63.135,
     "overlapping_queries": false,
@@ -70,44 +148,87 @@
     "foreground_instance_request_count": 1,
     "foreground_instance_mask_status": "NO_INSTANCE_MASK_OBSERVATION",
     "mask_return_count": 0,
-    "diagnostic_report_valid": true,
-    "production_mask_admitted": false
+    "production_mask_admitted": false,
+    "current_fast_full_recognition_pipeline_mask_status": "NOT_RUN_IN_RECOGNITION_PIPELINE",
+    "no_fake_outline": true,
+    "xcode27_workflow_vision_poc_input_default": false,
+    "absolute_deadline_ms": 120000,
+    "deadline_overrun_ms": 8.971,
+    "no_status_query_after_deadline": true
   },
   "device_archive": {
     "run_id": 49075928047,
     "artifact_id": 16659674086,
     "source_sha": "5029b12b139ebaf45a6bdb29eb8bd908345d4002",
-    "xcode": "27.1",
-    "iphoneos_sdk": "27.1",
-    "architectures": ["arm64"],
+    "architectures": [
+      "arm64"
+    ],
     "device_build_pass": true,
     "archive_pass": true,
-    "recognition_candidate_admission_enabled": true,
-    "candidate_admission_is_not_formal_production_admission": true,
     "archive_sha256": "ab59b482620642741688cc6e9c37c6edab54c7e5d5bb14a485e722d286010aa6",
     "valid_signing_identity_count": 0,
     "provisioning_profile_count": 0,
-    "signed_ipa_export_pass": false,
-    "ipa_created": false
+    "ipa_created": false,
+    "signed_ipa_export_pass": false
   },
   "simulator_ci": {
-    "fast": {"run_id": 49072939297, "artifact_id": 16659261997, "conclusion": "success"},
-    "full": {"run_id": 49072939271, "artifact_id": 16659247566, "conclusion": "success", "unit_tests_passed": 4, "ui_tests_passed": 5},
-    "xcode27_vision": {
-      "run_id": 49072939269,
-      "artifact_id": 16659389720,
-      "conclusion": "failure",
-      "failure": "Tests/UITests/LaunchFlowTests.swift:222 result_summary.json accessibility existence assertion",
-      "attempt_and_photo_sha_assertions_passed": true
+    "l0_contracts": {
+      "run_id": 49082086832,
+      "conclusion": "success"
+    },
+    "fast": {
+      "run_id": 49082086832,
+      "artifact_id": 16663266664,
+      "conclusion": "success"
+    },
+    "full": {
+      "run_id": 49082086822,
+      "artifact_id": 16663710944,
+      "conclusion": "success"
+    },
+    "xcode27": {
+      "run_id": 49082086821,
+      "artifact_id": 16663582925,
+      "head_sha": "e6d5ba7c31fe2d58db43bbdd5ef6b6b518c44ae4",
+      "artifact_source_sha": "19cae0fa3e505118896aff472b9f394a2adc0d80",
+      "conclusion": "success",
+      "xcode_version": "27.1",
+      "simulator_os": "iOS 27.0",
+      "simulator_device": "iPhone 18 Pro",
+      "domain_tests_passed": 22,
+      "ui_tests_passed": 5,
+      "vision_seedbox_api_compilation_passed": true,
+      "vision_provider_poc_executed": false,
+      "attempt_id": "cf156fde-92ce-4e21-a26f-afbf42e1a107",
+      "evidence_zip_sha256": "47dc54896ae2f5c05eafb41c951952345b831755c80d7ab4e7c3e9a1a33d32da",
+      "evidence_zip_crc_and_manifest_hashes_pass": true,
+      "evidence_validator_valid": true,
+      "model_reference_parity": "MODEL_REFERENCE_PARITY_FAIL",
+      "formal_production_admission": false
     }
   },
   "historical_d4_warm_runs": {
     "status": "D4_CI_PASS",
     "source_sha": "d07b23b158b0851d35b05454ece38c97bbe6f0f0",
-    "durations_seconds": [682, 582, 539],
+    "durations_seconds": [
+      682,
+      582,
+      539
+    ],
     "median_seconds": 582,
     "max_seconds": 682,
     "repeated_in_this_delivery": false
+  },
+  "repository_scope": {
+    "ios_branch_remote_ref_matches_head": true,
+    "android_diag_head": "b1535990764f91339edeab2a91648310fee2fb74",
+    "android_diag_remote_ref_matches_head": true,
+    "android_worktree_clean": true,
+    "android_work_changed_this_turn": false,
+    "user_uncommitted_ios_changes_preserved": true,
+    "user_uncommitted_app_file_not_in_candidate": "YujianApp/Features/Catches/YujianAccountAPI.swift",
+    "user_untracked_session_file_preserved": ":memory:.ses",
+    "main_modified": false
   },
   "unverified_or_deferred": [
     "formal_production_model_admission",
@@ -116,6 +237,7 @@
     "iphone_camera_and_permissions_path",
     "iphone_device_qa",
     "testflight",
-    "new_android_runtime_parity"
+    "new_android_runtime_parity",
+    "uncommitted_user_app_changes"
   ]
 }
