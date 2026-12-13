@@ -137,7 +137,7 @@ def validate(path: Path) -> dict:
         quality_modes = vision.get("quality_modes", [])
         foreground_mask = vision.get("foreground_instance_mask", {})
         expected_mask_emitted = any(
-            isinstance(mode, dict) and str(mode.get("status", "")).startswith("MASK_OUTPUT")
+            isinstance(mode, dict) and mode.get("status") == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"
             for mode in quality_modes
         ) or (
             isinstance(foreground_mask, dict)

@@ -14,15 +14,22 @@ from validate_vision_seedbox_poc import validate
 IOS_27_RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0 · iPhone 17"
 
 
-def write_png(path: Path, width: int, height: int) -> None:
+def write_png(path: Path, width: int, height: int, foreground_columns: int | None = None) -> int:
     def chunk(name, content):
         body = name + content
         return struct.pack(">I", len(content)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
 
     header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
-    scanlines = b"".join(b"\x00" + bytes(width) for _ in range(height))
+    if foreground_columns is None:
+        foreground_columns = width // 2
+    foreground_columns = max(0, min(width, foreground_columns))
+    scanlines = b"".join(
+        b"\x00" + bytes([255]) * foreground_columns + bytes(width - foreground_columns)
+        for _ in range(height)
+    )
     payload = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(scanlines)) + chunk(b"IEND", b"")
     path.write_bytes(payload)
+    return foreground_columns * height
 
 
 class VisionSeedBoxPOCValidationTests(unittest.TestCase):
@@ -38,16 +45,21 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
     def write_report(self, mode_status="MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"):
         qualities = []
         for quality in ("fast", "balanced", "accurate"):
+            status = mode_status if quality == "fast" else (
+                "SKIPPED_ASSET_DOWNLOAD_FAILED" if mode_status == "ASSET_DOWNLOAD_FAILED"
+                else "SKIPPED_SINGLE_FAST_POLICY" if mode_status in {"MASK_OUTPUT_READY_DIAGNOSTIC_ONLY", "REQUEST_FAILED"}
+                else mode_status
+            )
             mode = {
                 "quality_level": quality,
-                "status": mode_status,
-                "duration_ms": 12.5,
+                "status": status,
+                "duration_ms": 12.5 if not status.startswith("SKIPPED_") else 0,
                 "mask_width": 20,
                 "mask_height": 10,
                 "restored_width": 30,
                 "restored_height": 15,
             }
-            if mode_status == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY":
+            if status == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY":
                 for name, width, height in (
                     (f"raw-{quality}.png", 20, 10),
                     (f"restored-{quality}.png", 30, 15),
@@ -58,12 +70,14 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
                     "raw_mask_file": f"raw-{quality}.png",
                     "restored_mask_file": f"restored-{quality}.png",
                     "overlay_file": f"overlay-{quality}.png",
+                    "foreground_pixel_count": (30 // 2) * 15,
+                    "foreground_area_ratio": 0.5,
                 })
             qualities.append(mode)
 
         report = {
             "schema_version": 1,
-            "status": "SEEDBOX_RUNTIME_MASKS_RETURNED" if mode_status == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY" else "THREE_QUALITY_REQUESTS_RAN_NO_MASK_CONFIRMED",
+            "status": "SEEDBOX_RUNTIME_MASKS_RETURNED" if mode_status == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY" else "FAST_REQUEST_RAN_NO_MASK_CONFIRMED",
             "attempt_id": "attempt-1",
             "photo_sha256": "a" * 64,
             "source_sha": "b" * 40,
@@ -76,8 +90,13 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
             "vision_asset_status_after_ready_wait": "ready",
             "vision_asset_ready_wait_outcome": "READY_AFTER_DOWNLOAD_OR_POLL",
             "vision_asset_ready_wait_duration_ms": 0.1,
-            "vision_asset_ready_wait_max_ms": 8000,
+            "vision_asset_ready_wait_max_ms": 120000,
             "vision_asset_status_query_max_ms": 2000,
+            "vision_asset_ready_wait_clock": "ProcessInfo.systemUptime",
+            "vision_asset_status_queries_allow_overlap": False,
+            "seedbox_quality_policy": "ONE_FAST_REQUEST",
+            "foreground_instance_request_count": 1,
+            "foreground_instance_request_max_ms": 30000,
             "vision_asset_status_timeline": [
                 {"phase": "before_download", "status": "notReady", "query_outcome": "RETURNED", "query_started": True, "query_duration_ms": 0.1, "elapsed_ms": 0.1, "error": None},
                 {"phase": "immediately_after_download", "status": "ready", "query_outcome": "RETURNED", "query_started": True, "query_duration_ms": 0.9, "elapsed_ms": 1.0, "error": None},
@@ -88,6 +107,8 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
                 "api_revision": 1,
                 "status": "NO_INSTANCE_MASK_OBSERVATION",
                 "instance_count": 0,
+                "request_started": True,
+                "request_duration_ms": 1.0,
                 "production_mask_admitted": False,
             },
             "download_time_included_in_quality_request_duration": False,
@@ -98,26 +119,26 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def test_accepts_three_quality_masks_with_matching_artifacts(self):
+    def test_accepts_single_fast_mask_with_matching_pixel_artifacts(self):
         self.write_report()
 
         result = validate(self.root, IOS_27_RUNTIME)
 
         self.assertEqual(result["status"], "SEEDBOX_RUNTIME_MASKS_RETURNED")
-        self.assertEqual(result["quality_request_count"], 3)
-        self.assertEqual(result["mask_return_count"], 3)
+        self.assertEqual(result["quality_request_count"], 1)
+        self.assertEqual(result["mask_return_count"], 1)
 
     def test_accepts_precise_simulator_runtime_blocker(self):
         result = validate(self.root, "com.apple.CoreSimulator.SimRuntime.iOS-18-5 · iPhone 16")
 
         self.assertEqual(result["status"], "VISION_DEVICE_RUNTIME_REQUIRED")
 
-    def test_accepts_three_requests_that_return_no_mask(self):
+    def test_accepts_single_fast_request_without_mask(self):
         self.write_report(mode_status="REQUEST_FAILED")
 
         result = validate(self.root, IOS_27_RUNTIME)
 
-        self.assertEqual(result["status"], "THREE_QUALITY_REQUESTS_RAN_NO_MASK_CONFIRMED")
+        self.assertEqual(result["status"], "FAST_REQUEST_RAN_NO_MASK_CONFIRMED")
         self.assertEqual(result["mask_return_count"], 0)
 
     def test_reports_asset_download_failure_without_claiming_quality_requests_ran(self):
@@ -127,8 +148,7 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report["status"] = "SEEDBOX_ASSET_DOWNLOAD_FAILED"
         report["vision_asset_download_status"] = "DOWNLOAD_FAILED"
         report["vision_asset_download_failure_code"] = "URLError"
-        for mode in report["quality_modes"]:
-            mode["duration_ms"] = 0
+        report["quality_modes"][0]["duration_ms"] = 0
         report_path.write_text(json.dumps(report), encoding="utf-8")
 
         result = validate(self.root, IOS_27_RUNTIME)
@@ -144,15 +164,15 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report["vision_asset_status_after_download"] = "notReady"
         report["vision_asset_status_after_ready_wait"] = "notReady"
         report["vision_asset_ready_wait_outcome"] = "ASSET_NOT_READY_TIMEOUT"
-        report["vision_asset_ready_wait_duration_ms"] = 7_999.0
-        report["vision_asset_ready_wait_max_ms"] = 8_000
+        report["vision_asset_ready_wait_duration_ms"] = 119_999.0
+        report["vision_asset_ready_wait_max_ms"] = 120_000
         report["vision_asset_status_timeline"].append({
             "phase": "ready_poll_16",
             "status": "notReady",
             "query_outcome": "RETURNED",
             "query_started": True,
             "query_duration_ms": 100.0,
-            "elapsed_ms": 7_999.0,
+            "elapsed_ms": 119_999.0,
             "error": None,
         })
         for mode in report["quality_modes"]:
@@ -172,14 +192,14 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report["vision_asset_status_after_download"] = "unknown"
         report["vision_asset_status_after_ready_wait"] = "unknown"
         report["vision_asset_ready_wait_outcome"] = "ASSET_STATUS_QUERY_TIMEOUT"
-        report["vision_asset_ready_wait_duration_ms"] = 8_000
+        report["vision_asset_ready_wait_duration_ms"] = 2_000
         report["vision_asset_status_timeline"].append({
             "phase": "immediately_after_download",
             "status": "unknown",
             "query_outcome": "TIMED_OUT",
             "query_started": True,
             "query_duration_ms": 2_000,
-            "elapsed_ms": 8_000,
+            "elapsed_ms": 2_000,
             "error": {"domain": "Yujian.VisionAssetStatusQuery", "code": 1},
         })
         for mode in report["quality_modes"]:
@@ -199,6 +219,29 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report_path.write_text(json.dumps(report), encoding="utf-8")
 
         with self.assertRaisesRegex(ValueError, "per-query deadline"):
+            validate(self.root, IOS_27_RUNTIME)
+
+    def test_rejects_status_timeline_continuing_after_timeout(self):
+        self.write_report(mode_status="SKIPPED_ASSET_NOT_READY")
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["vision_asset_status_timeline"][0].update({
+            "status": "unknown",
+            "query_outcome": "TIMED_OUT",
+            "query_duration_ms": 2_000,
+        })
+        report["vision_asset_status_timeline"].append({
+            "phase": "query_after_timeout",
+            "status": "notReady",
+            "query_outcome": "RETURNED",
+            "query_started": True,
+            "query_duration_ms": 1,
+            "elapsed_ms": 2_001,
+            "error": None,
+        })
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "timeline continued after a timeout"):
             validate(self.root, IOS_27_RUNTIME)
 
     def test_accepts_cancelled_vision_query_without_starting_quality_requests(self):
@@ -241,15 +284,7 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report["vision_asset_ready_wait_outcome"] = "ASSET_STATUS_QUERY_TIMEOUT"
         report["vision_asset_ready_wait_duration_ms"] = 0
         report["vision_asset_status_timeline"][0].update({"status": "unknown", "query_outcome": "TIMED_OUT", "query_duration_ms": 2_000})
-        report["vision_asset_status_timeline"].append({
-            "phase": "after_download_not_run_status_query_failed",
-            "status": "unknown",
-            "query_outcome": "TIMED_OUT",
-            "query_started": False,
-            "query_duration_ms": None,
-            "elapsed_ms": 1.0,
-            "error": {"domain": "Yujian.VisionAssetStatusQuery", "code": 1},
-        })
+        report["vision_asset_status_timeline"] = [report["vision_asset_status_timeline"][0]]
         for mode in report["quality_modes"]:
             mode["duration_ms"] = 0
         report_path.write_text(json.dumps(report), encoding="utf-8")
@@ -284,7 +319,7 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         report["vision_asset_status_after_download"] = "notReady"
         report["vision_asset_status_after_ready_wait"] = "notReady"
         report["vision_asset_ready_wait_outcome"] = "ASSET_NOT_READY_TIMEOUT"
-        report["vision_asset_ready_wait_duration_ms"] = 9_001
+        report["vision_asset_ready_wait_duration_ms"] = 120_251
         for mode in report["quality_modes"]:
             mode["duration_ms"] = 0
         report_path.write_text(json.dumps(report), encoding="utf-8")
@@ -315,6 +350,8 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
             "raw_mask_file": "raw-mask-foreground-instance.png",
             "restored_mask_file": "restored-mask-foreground-instance.png",
             "overlay_file": "overlay-foreground-instance.png",
+            "foreground_pixel_count": (30 // 2) * 15,
+            "foreground_area_ratio": 0.5,
         })
         report_path.write_text(json.dumps(report), encoding="utf-8")
 
@@ -348,6 +385,29 @@ class VisionSeedBoxPOCValidationTests(unittest.TestCase):
         (self.attempt_directory / "raw-fast.png").unlink()
 
         with self.assertRaisesRegex(ValueError, "mask artifact is missing"):
+            validate(self.root, IOS_27_RUNTIME)
+
+    def test_rejects_reported_pixel_count_that_disagrees_with_png(self):
+        self.write_report()
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["quality_modes"][0]["foreground_pixel_count"] = 1
+        report["quality_modes"][0]["foreground_area_ratio"] = 1 / (30 * 15)
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "does not match the restored Mask PNG pixels"):
+            validate(self.root, IOS_27_RUNTIME)
+
+    def test_rejects_full_frame_as_a_fish_specific_mask(self):
+        self.write_report()
+        report_path = self.attempt_directory / "vision-seedbox-poc.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        count = write_png(self.attempt_directory / "restored-fast.png", 30, 15, foreground_columns=30)
+        report["quality_modes"][0]["foreground_pixel_count"] = count
+        report["quality_modes"][0]["foreground_area_ratio"] = count / (30 * 15)
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "covers the entire image"):
             validate(self.root, IOS_27_RUNTIME)
 
 

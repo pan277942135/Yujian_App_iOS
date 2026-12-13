@@ -66,14 +66,18 @@ final class LaunchFlowTests: XCTestCase {
 
         let systemPhotosPicker = app.navigationBars["Photos"]
         XCTAssertTrue(systemPhotosPicker.waitForExistence(timeout: 20), "The App did not present the system Photos picker.")
-        let photoImage = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
-        XCTAssertTrue(photoImage.waitForExistence(timeout: 20), "The system Photos picker did not show the Simulator photo library.")
+        let pickerMediaItem = visiblePhotosPickerMedia(in: app, below: systemPhotosPicker)
+        XCTAssertNotNil(pickerMediaItem, "No visible photo tile could be identified from the current Photos accessibility tree. See the attached tree.")
+        guard let pickerMediaItem else { return }
+        XCTAssertTrue(pickerMediaItem.isHittable, "The selected Photos media element is not visible and hittable.")
         addScreenshot("system-photos-picker-library", from: app)
-        photoImage.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let addPhotoButton = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS[cd] %@ OR label CONTAINS[cd] %@ OR label CONTAINS[cd] %@ OR label CONTAINS[cd] %@", "Add", "添加", "Done", "完成")
-        ).firstMatch
-        if addPhotoButton.waitForExistence(timeout: 5) {
+        pickerMediaItem.tap()
+        let addPhotoButton = app.buttons.allElementsBoundByIndex.first { button in
+            let label = button.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return button.isHittable && button.isEnabled
+                && ["add", "添加", "done", "完成"].contains(where: label.hasPrefix)
+        }
+        if let addPhotoButton {
             addPhotoButton.tap()
         } else {
             XCTAssertTrue(choosePhotoButton.waitForExistence(timeout: 10), "Selecting the photo did not return from the system picker.")
@@ -204,12 +208,16 @@ final class LaunchFlowTests: XCTestCase {
         }
         XCTAssertTrue(exportButton.isHittable)
         exportButton.tap()
-        addScreenshot("system-files-export-destination", from: app)
+        addScreenshot("before-system-files-export-presentation", from: app)
         completeSystemFileExport(app)
 
         XCTAssertTrue(app.navigationBars["Evidence ZIP 已打开"].waitForExistence(timeout: 20))
-        XCTAssertEqual(app.staticTexts["evidence-zip-attempt-id"].label, attemptID)
-        let exportedPhotoSHA = app.staticTexts["evidence-zip-photo-sha"].label
+        let reopenedAttemptID = app.staticTexts["evidence-zip-attempt-id"]
+        XCTAssertTrue(reopenedAttemptID.waitForExistence(timeout: 20), "The exported ZIP preview did not show its manifest Attempt ID.")
+        XCTAssertEqual(reopenedAttemptID.label, attemptID)
+        let reopenedPhotoSHA = app.staticTexts["evidence-zip-photo-sha"]
+        XCTAssertTrue(reopenedPhotoSHA.waitForExistence(timeout: 20), "The exported ZIP preview did not show its manifest photo SHA.")
+        let exportedPhotoSHA = reopenedPhotoSHA.label
         XCTAssertEqual(exportedPhotoSHA, recognizedPhotoSHA)
         XCTAssertTrue(app.staticTexts["manifest.json"].exists)
         XCTAssertTrue(app.staticTexts["result_summary.json"].exists)
@@ -255,18 +263,104 @@ final class LaunchFlowTests: XCTestCase {
     @MainActor
     private func completeSystemFileExport(_ app: XCUIApplication) {
         let locationNames = ["On My iPhone", "在我的 iPhone 上"]
-        let location = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label IN %@", locationNames))
-            .firstMatch
-        if location.waitForExistence(timeout: 5) {
+        let location = visibleEnabledElement(in: app, timeout: 5) { element in
+                locationNames.contains(element.label.trimmingCharacters(in: .whitespacesAndNewlines))
+                    && element.isHittable
+                    && element.isEnabled
+            }
+        if let location {
             location.tap()
         }
 
         let saveNames = ["Save", "保存", "Move", "移动"]
-        let saveButton = app.buttons.firstMatch
-        XCTAssertTrue(saveButton.waitForExistence(timeout: 20), "The system Files export sheet did not expose its save or move action.")
-        XCTAssertTrue(saveNames.contains(saveButton.label), "The first system Files button was not a save or move action.")
+        let saveButton = visibleEnabledElement(in: app, timeout: 20) { button in
+            button.elementType == .button
+                && saveNames.contains(button.label.trimmingCharacters(in: .whitespacesAndNewlines))
+                && button.isHittable
+                && button.isEnabled
+        }
+        let filesTree = app.debugDescription
+        let visibleButtons = app.buttons.allElementsBoundByIndex
+        let buttonInventory = visibleButtons.map { button in
+            "role=button label=\(button.label.debugDescription) enabled=\(button.isEnabled) hittable=\(button.isHittable) frame=\(NSStringFromCGRect(button.frame))"
+        }.joined(separator: "\n")
+        addTextAttachment("files-export-accessibility-tree", contents: filesTree)
+        addTextAttachment("files-export-visible-buttons", contents: buttonInventory)
+
+        guard let saveButton else {
+            XCTFail("Files did not expose a visible, enabled Save/保存/Move/移动 button. Current buttons:\n\(buttonInventory)")
+            return
+        }
+        addScreenshot("system-files-visible-confirmation-page", from: app)
+        XCTAssertTrue(saveNames.contains(saveButton.label.trimmingCharacters(in: .whitespacesAndNewlines)))
+        XCTAssertTrue(saveButton.isHittable)
+        XCTAssertTrue(saveButton.isEnabled)
         saveButton.tap()
+    }
+
+    @MainActor
+    private func visibleEnabledElement(
+        in app: XCUIApplication,
+        timeout: TimeInterval,
+        matching predicate: (XCUIElement) -> Bool
+    ) -> XCUIElement? {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        repeat {
+            if let element = app.descendants(matching: .any).allElementsBoundByIndex.first(where: predicate) {
+                return element
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return nil
+    }
+
+    @MainActor
+    private func visiblePhotosPickerMedia(in app: XCUIApplication, below navigationBar: XCUIElement) -> XCUIElement? {
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        var latestTree = app.debugDescription
+        var latestInventory = ""
+        repeat {
+            latestTree = app.debugDescription
+            let applicationFrame = app.frame
+            let minimumTileWidth = applicationFrame.width * 0.20
+            let minimumTileHeight = applicationFrame.height * 0.08
+            let eligibleTypes: [XCUIElement.ElementType] = [.cell, .image, .button]
+            let visibleMedia = app.descendants(matching: .any).allElementsBoundByIndex.filter { element in
+                guard eligibleTypes.contains(element.elementType),
+                      element.isHittable,
+                      applicationFrame.intersects(element.frame),
+                      element.frame.minY >= navigationBar.frame.maxY,
+                      element.frame.width >= minimumTileWidth,
+                      element.frame.height >= minimumTileHeight
+                else { return false }
+                let aspectRatio = element.frame.width / element.frame.height
+                return (0.65...1.45).contains(aspectRatio)
+            }
+            latestInventory = visibleMedia.map { element in
+                "type=\(element.elementType) identifier=\(element.identifier.debugDescription) label=\(element.label.debugDescription) enabled=\(element.isEnabled) hittable=\(element.isHittable) frame=\(NSStringFromCGRect(element.frame))"
+            }.joined(separator: "\n")
+            if let mediaItem = visibleMedia.sorted(by: { lhs, rhs in
+                if lhs.frame.minY != rhs.frame.minY { return lhs.frame.minY < rhs.frame.minY }
+                return lhs.frame.minX < rhs.frame.minX
+            }).first {
+                addTextAttachment("photos-picker-accessibility-tree", contents: latestTree)
+                addTextAttachment("photos-picker-visible-media-elements", contents: latestInventory)
+                return mediaItem
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+        } while ProcessInfo.processInfo.systemUptime < deadline
+
+        addTextAttachment("photos-picker-accessibility-tree", contents: latestTree)
+        addTextAttachment("photos-picker-visible-media-elements", contents: latestInventory)
+        return nil
+    }
+
+    @MainActor
+    private func addTextAttachment(_ name: String, contents: String) {
+        let attachment = XCTAttachment(string: contents)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     @MainActor

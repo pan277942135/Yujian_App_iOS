@@ -269,7 +269,7 @@ enum RecognitionEvidenceExporter {
         }
         let foregroundInstance = visionReport["foreground_instance_mask"] as? [String: Any] ?? [:]
         let hasSeedBoxMask = qualityModes.contains {
-            ($0["status"] as? String)?.hasPrefix("MASK_OUTPUT") == true
+            $0["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"
         }
         let hasForegroundMask = foregroundInstance["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY"
         let maskEmitted = hasSeedBoxMask || hasForegroundMask

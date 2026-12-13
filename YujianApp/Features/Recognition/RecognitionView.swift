@@ -30,6 +30,7 @@ struct RecognitionView: View {
     @State private var visionPOCSummary: String?
     @State private var isRunningVisionPOC = false
     @State private var visionOverlayData: Data?
+    @State private var visionPOCAttemptID: UUID?
 
     var body: some View {
         NavigationStack {
@@ -265,6 +266,7 @@ struct RecognitionView: View {
             lastFailureCode = nil
             visionPOCSummary = nil
             visionOverlayData = nil
+            visionPOCAttemptID = nil
             let recognitionAttemptID = RecognitionAdmission.isEnabled ? UUID() : photo.id
             let context = RecognitionTimingContext(
                 sessionID: photo.id,
@@ -421,6 +423,7 @@ struct RecognitionView: View {
             maskOverlayData: currentRecognition == nil ? nil : visionOverlayData,
             visionPOCSummary: currentRecognition == nil ? nil : visionPOCSummary,
             isRunningVisionPOC: isRunningVisionPOC,
+            hasRunVisionPOC: currentRecognition?.timingContext.attemptID == visionPOCAttemptID,
             onRunVisionMaskDiagnostics: {
                 guard let currentRecognition else { return }
                 await runVisionSeedBoxPOC(photo: photo, result: currentRecognition)
@@ -584,8 +587,10 @@ struct RecognitionView: View {
         #if compiler(>=6.2)
         guard !isRunningVisionPOC,
               selectedPhoto?.id == photo.id,
-              recognitionResult?.timingContext.attemptID == result.timingContext.attemptID
+              recognitionResult?.timingContext.attemptID == result.timingContext.attemptID,
+              visionPOCAttemptID != result.timingContext.attemptID
         else { return }
+        visionPOCAttemptID = result.timingContext.attemptID
         isRunningVisionPOC = true
         defer { isRunningVisionPOC = false }
 

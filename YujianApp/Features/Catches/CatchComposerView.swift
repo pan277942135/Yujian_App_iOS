@@ -11,6 +11,7 @@ struct CatchComposerView: View {
     let maskOverlayData: Data?
     let visionPOCSummary: String?
     let isRunningVisionPOC: Bool
+    let hasRunVisionPOC: Bool
     let onRunVisionMaskDiagnostics: (@MainActor () async -> Void)?
 
     @State private var species: [ModelSpecies] = []
@@ -39,6 +40,7 @@ struct CatchComposerView: View {
         maskOverlayData: Data? = nil,
         visionPOCSummary: String? = nil,
         isRunningVisionPOC: Bool = false,
+        hasRunVisionPOC: Bool = false,
         onRunVisionMaskDiagnostics: (@MainActor () async -> Void)? = nil
     ) {
         self.photo = photo
@@ -46,6 +48,7 @@ struct CatchComposerView: View {
         self.maskOverlayData = maskOverlayData
         self.visionPOCSummary = visionPOCSummary
         self.isRunningVisionPOC = isRunningVisionPOC
+        self.hasRunVisionPOC = hasRunVisionPOC
         self.onRunVisionMaskDiagnostics = onRunVisionMaskDiagnostics
         _selectedSpeciesKey = State(initialValue: recognition?.predictions.first?.speciesKey ?? "")
         _capturedAt = State(initialValue: photo?.capturedAt ?? .now)
@@ -93,11 +96,13 @@ struct CatchComposerView: View {
                                 } label: {
                                     if isRunningVisionPOC {
                                         ProgressView("正在尝试获取真实鱼体轮廓…")
+                                    } else if hasRunVisionPOC {
+                                        Label("本次轮廓验证已结束", systemImage: "checkmark")
                                     } else {
                                         Label("尝试获取真实鱼体轮廓", systemImage: "viewfinder")
                                     }
                                 }
-                                .disabled(isRunningVisionPOC)
+                                .disabled(isRunningVisionPOC || hasRunVisionPOC)
                                 .accessibilityIdentifier("run-vision-mask-diagnostics")
                             }
                             #endif
