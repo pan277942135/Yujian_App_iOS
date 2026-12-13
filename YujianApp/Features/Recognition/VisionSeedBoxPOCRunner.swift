@@ -674,7 +674,7 @@ enum VisionSeedBoxPOCRunner {
         let (stream, continuation) = AsyncStream<ForegroundInstanceQueryResult>.makeStream(
             bufferingPolicy: .bufferingOldest(1)
         )
-        let requestTask = Task.detached(priority: .userInitiated) {
+        let requestTask = Task.detached(priority: .userInitiated) { () -> VisionForegroundInstanceEvidence in
             let request = VNGenerateForegroundInstanceMaskRequest()
             request.revision = VNGenerateForegroundInstanceMaskRequestRevision1
             request.preferBackgroundProcessing = false
@@ -1763,7 +1763,7 @@ private struct VisionSeedBoxModeEvidence {
             pixelFormat: nil,
             foregroundPixelCount: nil,
             foregroundAreaRatio: nil,
-            foregroundWithinBoxShare: nil,
+            foregroundWithinDetectorBoxShare: nil,
             detectorBoxForegroundCoverage: nil,
             outsideBoxForegroundRatio: nil,
             rawMaskFile: nil,
