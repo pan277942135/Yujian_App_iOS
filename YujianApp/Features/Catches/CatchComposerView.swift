@@ -110,6 +110,18 @@ struct CatchComposerView: View {
                     }
                 }
 
+                if recognition == nil, let photo {
+                    Section("鱼获照片") {
+                        PhotoPreview(data: photo.data)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 250)
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                        Text("原图已准备在设备上保存")
+                            .font(.caption)
+                            .foregroundStyle(AppPalette.mistBlueGray)
+                    }
+                }
+
                 Section("鱼种") {
                     if let prediction = recognition?.predictions.first {
                         VStack(alignment: .leading, spacing: 6) {
