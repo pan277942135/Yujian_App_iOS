@@ -86,6 +86,11 @@ final class LaunchFlowTests: XCTestCase {
             .replacingOccurrences(of: "识别编号 · ", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         XCTAssertFalse(attemptID.isEmpty)
+        let photoSHAElement = app.staticTexts["recognition-result-photo-sha"]
+        XCTAssertTrue(photoSHAElement.waitForExistence(timeout: 5))
+        let recognizedPhotoSHA = photoSHAElement.label
+            .components(separatedBy: "·").last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        XCTAssertEqual(recognizedPhotoSHA.count, 64)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "recognition-result-photo-preview").firstMatch.exists)
         XCTAssertTrue(app.staticTexts["classifier-tensor-contract"].exists)
         XCTAssertTrue(app.staticTexts["recognition-top-1"].exists)
@@ -193,8 +198,6 @@ final class LaunchFlowTests: XCTestCase {
 
         XCTAssertTrue(app.navigationBars["Evidence ZIP 已打开"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["evidence-zip-attempt-id"].label, attemptID)
-        let recognizedPhotoSHA = app.staticTexts["recognition-result-photo-sha"].label
-            .components(separatedBy: "·").last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let exportedPhotoSHA = app.staticTexts["evidence-zip-photo-sha"].label
         XCTAssertEqual(exportedPhotoSHA, recognizedPhotoSHA)
         XCTAssertTrue(app.staticTexts["manifest.json"].exists)
