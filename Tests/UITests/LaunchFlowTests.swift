@@ -101,6 +101,20 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["recognition-top-1"].exists)
         addScreenshot("photos-picker-actual-model-result-page", from: app)
 
+        let subjectLiftPOCButton = app.buttons["run-visionkit-subject-lift-poc"]
+        for _ in 0..<5 where !subjectLiftPOCButton.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(subjectLiftPOCButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(subjectLiftPOCButton.isHittable)
+        subjectLiftPOCButton.tap()
+        XCTAssertTrue(app.navigationBars["VisionKit 主体提取 POC"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["visionkit-subject-attempt-id"].label, attemptID)
+        XCTAssertTrue(app.staticTexts["visionkit-subject-photo-sha"].label.contains(recognizedPhotoSHA))
+        XCTAssertTrue(app.buttons["visionkit-start-subject-analysis"].exists)
+        addScreenshot("visionkit-subject-poc-entry-same-photos-picker-attempt", from: app)
+        app.buttons["关闭"].tap()
+
         #if compiler(>=6.2)
         let visionButton = app.buttons["run-vision-mask-diagnostics"]
         let shouldRunVisionPOC = ProcessInfo.processInfo.environment["YUJIAN_RUN_VISION_POC"] == "1"

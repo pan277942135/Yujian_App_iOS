@@ -25,6 +25,7 @@ struct CatchComposerView: View {
     @State private var saveError: String?
     @State private var saveConfirmation: String?
     @State private var isSavingCatch = false
+    @State private var showVisionKitSubjectLiftPOC = false
     @FocusState private var focusedField: InputField?
 
     private enum InputField: Hashable {
@@ -106,6 +107,15 @@ struct CatchComposerView: View {
                                 .accessibilityIdentifier("run-vision-mask-diagnostics")
                             }
                             #endif
+
+                            if photo != nil, recognition != nil {
+                                Button {
+                                    showVisionKitSubjectLiftPOC = true
+                                } label: {
+                                    Label("VisionKit 主体提取 POC", systemImage: "person.crop.rectangle")
+                                }
+                                .accessibilityIdentifier("run-visionkit-subject-lift-poc")
+                            }
 
                             Text("识别编号 · \(recognition.timingContext.attemptID.uuidString.lowercased())")
                                 .font(.caption2.monospaced())
@@ -206,6 +216,17 @@ struct CatchComposerView: View {
             }
             .navigationTitle(recognition == nil ? "记录鱼获" : "识鱼结果")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showVisionKitSubjectLiftPOC) {
+                if #available(iOS 17.0, *), let photo, let recognition {
+                    VisionKitSubjectLiftPOCView(photo: photo, recognition: recognition)
+                } else {
+                    ContentUnavailableView(
+                        "VisionKit POC 不可用",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text("需要支持 VisionKit 主体提取的 iOS 设备。")
+                    )
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
