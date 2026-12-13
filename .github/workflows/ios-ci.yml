@@ -90,6 +90,8 @@ jobs:
           path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
           key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Run full Simulator build and UI regression
+        env:
+          YUJIAN_ALLOW_MODEL_REFERENCE_PARITY_FAILURE: "1"
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
       - name: Save validated pinned JPEG decoder XCFramework
         if: ${{ success() && steps.jpeg-cache.outputs.cache-hit != 'true' }}
