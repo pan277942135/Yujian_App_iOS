@@ -150,9 +150,6 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(speciesPicker.waitForExistence(timeout: 10))
         XCTAssertTrue(speciesPicker.isHittable)
         speciesPicker.tap()
-        let speciesSelectionNavigationBar = app.navigationBars["确认或修改鱼种"]
-        XCTAssertTrue(speciesSelectionNavigationBar.waitForExistence(timeout: 10), "Tapping the fish selection button did not present its selection sheet.")
-        addScreenshot("fish-species-selection-list-open", from: app)
         let speciesOptions = app.buttons.matching(
             NSPredicate(
                 format: "identifier BEGINSWITH %@ AND label IN %@",
@@ -160,14 +157,20 @@ final class LaunchFlowTests: XCTestCase {
                 correctionCandidates
             )
         )
-        XCTAssertTrue(speciesOptions.firstMatch.waitForExistence(timeout: 10), "No alternate species option was exposed by the selection list.")
-        let alternateOption = speciesOptions.allElementsBoundByIndex.first {
-            correctionCandidates.contains($0.label) && $0.isEnabled && $0.isHittable
+        XCTAssertTrue(speciesOptions.firstMatch.waitForExistence(timeout: 10), "Expanding fish selection exposed no alternate species button.")
+        var alternateOption: XCUIElement?
+        for _ in 0..<12 {
+            alternateOption = speciesOptions.allElementsBoundByIndex.first {
+                correctionCandidates.contains($0.label) && $0.isEnabled && $0.isHittable
+            }
+            if alternateOption != nil { break }
+            app.swipeUp()
         }
         guard let alternateOption else {
-            XCTFail("The selection list exposed no visible, enabled alternate species button.")
+            XCTFail("Fish selection exposed no visible, enabled alternate species button after scrolling.")
             return
         }
+        addScreenshot("fish-species-selection-list-open", from: app)
         let alternateSpeciesName = alternateOption.label
         alternateOption.tap()
         let correctionStatus = app.staticTexts["recognition-correction-status"]
