@@ -72,12 +72,11 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(pickerMediaItem.isHittable, "The selected Photos media element is not visible and hittable.")
         addScreenshot("system-photos-picker-library", from: app)
         pickerMediaItem.tap()
-        let addPhotoButton = app.buttons.allElementsBoundByIndex.first { button in
-            let label = button.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return button.isHittable && button.isEnabled
-                && ["add", "添加", "done", "完成"].contains(where: label.hasPrefix)
-        }
-        if let addPhotoButton {
+        let addPhotoButton = app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH[cd] %@ OR label BEGINSWITH[cd] %@ OR label BEGINSWITH[cd] %@ OR label BEGINSWITH[cd] %@",
+            "Add", "添加", "Done", "完成"
+        )).firstMatch
+        if waitForVisibleEnabledElement(addPhotoButton, timeout: 5) {
             addPhotoButton.tap()
         } else {
             XCTAssertTrue(choosePhotoButton.waitForExistence(timeout: 10), "Selecting the photo did not return from the system picker.")
@@ -263,32 +262,27 @@ final class LaunchFlowTests: XCTestCase {
     @MainActor
     private func completeSystemFileExport(_ app: XCUIApplication) {
         let locationNames = ["On My iPhone", "在我的 iPhone 上"]
-        let location = visibleEnabledElement(in: app, timeout: 5) { element in
-                locationNames.contains(element.label.trimmingCharacters(in: .whitespacesAndNewlines))
-                    && element.isHittable
-                    && element.isEnabled
-            }
-        if let location {
+        let location = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN %@", locationNames))
+            .firstMatch
+        if waitForVisibleEnabledElement(location, timeout: 5) {
             location.tap()
         }
 
         let saveNames = ["Save", "保存", "Move", "移动"]
-        let saveButton = visibleEnabledElement(in: app, timeout: 20) { button in
-            button.elementType == .button
-                && saveNames.contains(button.label.trimmingCharacters(in: .whitespacesAndNewlines))
-                && button.isHittable
-                && button.isEnabled
-        }
+        let saveButton = app.buttons.matching(NSPredicate(format: "label IN %@", saveNames)).firstMatch
+        let saveButtonReady = waitForVisibleEnabledElement(saveButton, timeout: 20)
         let filesTree = app.debugDescription
-        let visibleButtons = app.buttons.allElementsBoundByIndex
-        let buttonInventory = visibleButtons.map { button in
-            "role=button label=\(button.label.debugDescription) enabled=\(button.isEnabled) hittable=\(button.isHittable) frame=\(NSCoder.string(for: button.frame))"
+        let buttonInventory = saveNames.map { label in
+            let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+            guard button.exists else { return "role=button label=\(label.debugDescription) exists=false" }
+            return "role=button label=\(button.label.debugDescription) enabled=\(button.isEnabled) hittable=\(button.isHittable) frame=\(NSCoder.string(for: button.frame))"
         }.joined(separator: "\n")
         addTextAttachment("files-export-accessibility-tree", contents: filesTree)
         addTextAttachment("files-export-visible-buttons", contents: buttonInventory)
 
-        guard let saveButton else {
-            XCTFail("Files did not expose a visible, enabled Save/保存/Move/移动 button. Current buttons:\n\(buttonInventory)")
+        guard saveButtonReady else {
+            XCTFail("Files did not expose a visible, enabled Save/保存/Move/移动 button. Current button candidates:\n\(buttonInventory)\nAccessibility tree:\n\(filesTree)")
             return
         }
         addScreenshot("system-files-visible-confirmation-page", from: app)
@@ -299,19 +293,13 @@ final class LaunchFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func visibleEnabledElement(
-        in app: XCUIApplication,
-        timeout: TimeInterval,
-        matching predicate: (XCUIElement) -> Bool
-    ) -> XCUIElement? {
+    private func waitForVisibleEnabledElement(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
         repeat {
-            if let element = app.descendants(matching: .any).allElementsBoundByIndex.first(where: predicate) {
-                return element
-            }
+            if element.exists && element.isHittable && element.isEnabled { return true }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
         } while ProcessInfo.processInfo.systemUptime < deadline
-        return nil
+        return false
     }
 
     @MainActor
