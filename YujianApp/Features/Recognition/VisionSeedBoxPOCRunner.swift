@@ -800,6 +800,10 @@ enum VisionSeedBoxPOCRunner {
                     artifactEndedAt: RecognitionTimepoint.now
                 )
             } catch {
+                if Task.isCancelled {
+                    removeForegroundInstanceArtifacts(in: directory)
+                    return .cancelled
+                }
                 return VisionForegroundInstanceEvidence(
                     status: "MASK_ARTIFACT_FAILED",
                     apiRevision: request.revision,
