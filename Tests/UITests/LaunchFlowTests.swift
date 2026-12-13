@@ -282,7 +282,7 @@ final class LaunchFlowTests: XCTestCase {
         let filesTree = app.debugDescription
         let visibleButtons = app.buttons.allElementsBoundByIndex
         let buttonInventory = visibleButtons.map { button in
-            "role=button label=\(button.label.debugDescription) enabled=\(button.isEnabled) hittable=\(button.isHittable) frame=\(NSStringFromCGRect(button.frame))"
+            "role=button label=\(button.label.debugDescription) enabled=\(button.isEnabled) hittable=\(button.isHittable) frame=\(NSCoder.string(for: button.frame))"
         }.joined(separator: "\n")
         addTextAttachment("files-export-accessibility-tree", contents: filesTree)
         addTextAttachment("files-export-visible-buttons", contents: buttonInventory)
@@ -337,7 +337,7 @@ final class LaunchFlowTests: XCTestCase {
                 return (0.65...1.45).contains(aspectRatio)
             }
             latestInventory = visibleMedia.map { element in
-                "type=\(element.elementType) identifier=\(element.identifier.debugDescription) label=\(element.label.debugDescription) enabled=\(element.isEnabled) hittable=\(element.isHittable) frame=\(NSStringFromCGRect(element.frame))"
+                "type=\(element.elementType) identifier=\(element.identifier.debugDescription) label=\(element.label.debugDescription) enabled=\(element.isEnabled) hittable=\(element.isHittable) frame=\(NSCoder.string(for: element.frame))"
             }.joined(separator: "\n")
             if let mediaItem = visibleMedia.sorted(by: { lhs, rhs in
                 if lhs.frame.minY != rhs.frame.minY { return lhs.frame.minY < rhs.frame.minY }
