@@ -69,7 +69,7 @@ final class LaunchFlowTests: XCTestCase {
         let photoImage = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
         XCTAssertTrue(photoImage.waitForExistence(timeout: 20), "The system Photos picker did not show the Simulator photo library.")
         addScreenshot("system-photos-picker-library", from: app)
-        photoImage.tap()
+        photoImage.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let addPhotoButton = app.buttons.matching(
             NSPredicate(format: "label CONTAINS[cd] %@ OR label CONTAINS[cd] %@ OR label CONTAINS[cd] %@ OR label CONTAINS[cd] %@", "Add", "添加", "Done", "完成")
         ).firstMatch
