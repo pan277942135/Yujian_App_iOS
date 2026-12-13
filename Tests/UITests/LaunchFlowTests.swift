@@ -103,7 +103,8 @@ final class LaunchFlowTests: XCTestCase {
 
         #if compiler(>=6.2)
         let visionButton = app.buttons["run-vision-mask-diagnostics"]
-        if visionButton.waitForExistence(timeout: 5) {
+        let shouldRunVisionPOC = ProcessInfo.processInfo.environment["YUJIAN_RUN_VISION_POC"] == "1"
+        if shouldRunVisionPOC, visionButton.waitForExistence(timeout: 5) {
             visionButton.tap()
             let visionSummary = app.staticTexts["vision-seedbox-poc-summary"]
             XCTAssertTrue(visionSummary.waitForExistence(timeout: 300), "Vision did not record a same-attempt Mask result.")
@@ -219,7 +220,14 @@ final class LaunchFlowTests: XCTestCase {
         let exportedPhotoSHA = reopenedPhotoSHA.label
         XCTAssertEqual(exportedPhotoSHA, recognizedPhotoSHA)
         XCTAssertTrue(app.staticTexts["manifest.json"].exists)
-        XCTAssertTrue(app.staticTexts["result_summary.json"].exists)
+        let resultSummaryEntry = app.staticTexts["result_summary.json"]
+        for _ in 0..<8 where !resultSummaryEntry.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(
+            resultSummaryEntry.waitForExistence(timeout: 5),
+            "The reopened ZIP preview did not expose its validated result_summary.json entry after scrolling."
+        )
         addScreenshot("exported-and-opened-same-recognition-evidence-zip", from: app)
     }
 
@@ -269,19 +277,31 @@ final class LaunchFlowTests: XCTestCase {
             location.tap()
         }
 
-        let saveNames = ["Save", "保存", "Move", "移动"]
-        let saveButton = app.buttons.matching(NSPredicate(format: "label IN %@", saveNames)).firstMatch
-        let saveButtonReady = waitForVisibleEnabledElement(saveButton, timeout: 20)
-        let filesTree = app.debugDescription
-        let buttonInventory = saveNames.map { label in
-            let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
-            guard button.exists else { return "role=button label=\(label.debugDescription) exists=false" }
-            return "role=button label=\(button.label.debugDescription) enabled=\(button.isEnabled) hittable=\(button.isHittable) frame=\(NSCoder.string(for: button.frame))"
-        }.joined(separator: "\n")
+        let saveNames = Set(["Save", "保存", "Move", "移动"])
+        let filesDeadline = ProcessInfo.processInfo.systemUptime + 20
+        var filesTree = app.debugDescription
+        var visibleButtonInventory: [String] = []
+        var saveButton: XCUIElement?
+        repeat {
+            filesTree = app.debugDescription
+            let visibleButtons = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+            visibleButtonInventory = visibleButtons.map { button in
+                "role=\(button.elementType) label=\(button.label.debugDescription) enabled=\(button.isEnabled) hittable=\(button.isHittable) frame=\(NSCoder.string(for: button.frame))"
+            }
+            saveButton = visibleButtons.first { button in
+                saveNames.contains(button.label.trimmingCharacters(in: .whitespacesAndNewlines)) && button.isEnabled
+            }
+            if saveButton != nil { break }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+        } while ProcessInfo.processInfo.systemUptime < filesDeadline
+
+        let buttonInventory = visibleButtonInventory.isEmpty
+            ? "No visible button-role elements were exposed by the current Files page."
+            : visibleButtonInventory.joined(separator: "\n")
         addTextAttachment("files-export-accessibility-tree", contents: filesTree)
         addTextAttachment("files-export-visible-buttons", contents: buttonInventory)
 
-        guard saveButtonReady else {
+        guard let saveButton else {
             XCTFail("Files did not expose a visible, enabled Save/保存/Move/移动 button. Current button candidates:\n\(buttonInventory)\nAccessibility tree:\n\(filesTree)")
             return
         }

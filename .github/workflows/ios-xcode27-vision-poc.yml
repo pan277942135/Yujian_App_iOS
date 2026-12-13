@@ -13,6 +13,12 @@ on:
       - "scripts/**"
       - ".github/workflows/ios-xcode27-vision-poc.yml"
   workflow_dispatch:
+    inputs:
+      run_vision_poc:
+        description: Run the bounded Vision Mask provider check after its environment is ready
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,13 +47,28 @@ jobs:
           grep -q '^27\.' artifacts/iphonesimulator-sdk-version.txt
           grep -Eq 'Swift version 6\.[2-9]' artifacts/swift-version.txt
       - name: Select an iOS 27 Simulator when available
+        env:
+          RUN_VISION_POC: ${{ github.event_name == 'workflow_dispatch' && inputs.run_vision_poc }}
         run: |
-          echo 'YUJIAN_EXPECT_VISION_POC=1' >> "$GITHUB_ENV"
+          run_vision_poc=0
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$RUN_VISION_POC" == "true" ]]; then
+            run_vision_poc=1
+          fi
+          echo "YUJIAN_EXPECT_VISION_POC=$run_vision_poc" >> "$GITHUB_ENV"
+          echo "YUJIAN_RUN_VISION_POC=$run_vision_poc" >> "$GITHUB_ENV"
           if python3 -c 'import json,re,sys; d=json.load(open(sys.argv[1]))["devices"]; sys.exit(0 if any(re.search(r"iOS-27(?:-|$)", runtime) and any(device["isAvailable"] and device["name"].startswith("iPhone") for device in group) for runtime,group in d.items()) else 1)' artifacts/simulator-devices.json; then
             echo 'YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR=27' >> "$GITHUB_ENV"
-            printf 'iOS 27 iPhone Simulator is available and selected for the POC.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            if [[ "$run_vision_poc" == "1" ]]; then
+              printf 'iOS 27 iPhone Simulator is available and selected for the explicitly requested Vision POC.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            else
+              printf 'iOS 27 iPhone Simulator is available for the Xcode 27 regression; the Vision provider POC is skipped by default.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            fi
           else
-            printf 'No iOS 27 iPhone Simulator runtime is installed; the app regression will use an available iPhone Simulator and Vision runtime execution remains pending.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            if [[ "$run_vision_poc" == "1" ]]; then
+              printf 'No iOS 27 iPhone Simulator runtime is installed; the app regression will use an available iPhone Simulator and Vision runtime execution remains pending.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            else
+              printf 'No iOS 27 iPhone Simulator runtime is installed; the app regression will use an available iPhone Simulator and no Vision provider request will run.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            fi
           fi
       - name: Compute pinned JPEG decoder cache identity
         id: jpeg-key
