@@ -86,7 +86,7 @@ struct FishMaskPixelRect: Equatable, Sendable {
 enum FishMaskCoordinateMapper {
     static func uprightPixelSize(encodedWidth: Int, encodedHeight: Int, exifOrientation: Int) -> (width: Int, height: Int)? {
         guard encodedWidth > 0, encodedHeight > 0, (1...8).contains(exifOrientation) else { return nil }
-        switch exifOrientation {
+        return switch exifOrientation {
         case 5, 6, 7, 8: (encodedHeight, encodedWidth)
         default: (encodedWidth, encodedHeight)
         }
