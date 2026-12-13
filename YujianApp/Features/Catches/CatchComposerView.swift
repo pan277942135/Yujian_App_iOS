@@ -25,9 +25,15 @@ struct CatchComposerView: View {
     @State private var saveError: String?
     @State private var saveConfirmation: String?
     @State private var isSavingCatch = false
-    @State private var showSpeciesSelection = false
-    @State private var showVisionKitSubjectLiftPOC = false
+    @State private var activeSheet: ActiveSheet?
     @FocusState private var focusedField: InputField?
+
+    private enum ActiveSheet: String, Identifiable {
+        case speciesSelection
+        case visionKitSubjectLiftPOC
+
+        var id: String { rawValue }
+    }
 
     private enum InputField: Hashable {
         case length
@@ -109,7 +115,7 @@ struct CatchComposerView: View {
 
                             if photo != nil, recognition != nil {
                                 Button {
-                                    showVisionKitSubjectLiftPOC = true
+                                    activeSheet = .visionKitSubjectLiftPOC
                                 } label: {
                                     Label("VisionKit 主体提取 POC", systemImage: "person.crop.rectangle")
                                 }
@@ -173,7 +179,7 @@ struct CatchComposerView: View {
                         ProgressView("正在读取鱼种目录…")
                     } else {
                         Button {
-                            showSpeciesSelection = true
+                            activeSheet = .speciesSelection
                         } label: {
                             HStack {
                                 Text(recognition?.predictions.first == nil ? "选择鱼种" : "确认或修改鱼种")
@@ -222,46 +228,48 @@ struct CatchComposerView: View {
             }
             .navigationTitle(recognition == nil ? "记录鱼获" : "识鱼结果")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showVisionKitSubjectLiftPOC) {
-                if #available(iOS 17.0, *), let photo, let recognition {
-                    VisionKitSubjectLiftPOCView(photo: photo, recognition: recognition)
-                } else {
-                    ContentUnavailableView(
-                        "VisionKit POC 不可用",
-                        systemImage: "exclamationmark.triangle",
-                        description: Text("需要支持 VisionKit 主体提取的 iOS 设备。")
-                    )
-                }
-            }
-            .sheet(isPresented: $showSpeciesSelection) {
-                NavigationStack {
-                    List(species) { item in
-                        Button {
-                            selectedSpeciesKey = item.speciesKey
-                            showSpeciesSelection = false
-                        } label: {
-                            HStack {
-                                Text(item.commonNameZh)
-                                Spacer()
-                                if selectedSpeciesKey == item.speciesKey {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(AppPalette.deepLake)
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .visionKitSubjectLiftPOC:
+                    if #available(iOS 17.0, *), let photo, let recognition {
+                        VisionKitSubjectLiftPOCView(photo: photo, recognition: recognition)
+                    } else {
+                        ContentUnavailableView(
+                            "VisionKit POC 不可用",
+                            systemImage: "exclamationmark.triangle",
+                            description: Text("需要支持 VisionKit 主体提取的 iOS 设备。")
+                        )
+                    }
+                case .speciesSelection:
+                    NavigationStack {
+                        List(species) { item in
+                            Button {
+                                selectedSpeciesKey = item.speciesKey
+                                activeSheet = nil
+                            } label: {
+                                HStack {
+                                    Text(item.commonNameZh)
+                                    Spacer()
+                                    if selectedSpeciesKey == item.speciesKey {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(AppPalette.deepLake)
+                                    }
                                 }
+                                .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(item.commonNameZh)
+                            .accessibilityIdentifier("catch-species-option-\(item.speciesKey)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(item.commonNameZh)
-                        .accessibilityIdentifier("catch-species-option-\(item.speciesKey)")
-                    }
-                    .navigationTitle("确认或修改鱼种")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("取消") { showSpeciesSelection = false }
+                        .navigationTitle("确认或修改鱼种")
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("取消") { activeSheet = nil }
+                            }
                         }
                     }
+                    .presentationDetents([.medium, .large])
                 }
-                .presentationDetents([.medium, .large])
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

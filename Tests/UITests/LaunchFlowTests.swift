@@ -150,6 +150,9 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(speciesPicker.waitForExistence(timeout: 10))
         XCTAssertTrue(speciesPicker.isHittable)
         speciesPicker.tap()
+        let speciesSelectionNavigationBar = app.navigationBars["确认或修改鱼种"]
+        XCTAssertTrue(speciesSelectionNavigationBar.waitForExistence(timeout: 10), "Tapping the fish selection button did not present its selection sheet.")
+        addScreenshot("fish-species-selection-list-open", from: app)
         let speciesOptions = app.buttons.matching(
             NSPredicate(
                 format: "identifier BEGINSWITH %@ AND label IN %@",
