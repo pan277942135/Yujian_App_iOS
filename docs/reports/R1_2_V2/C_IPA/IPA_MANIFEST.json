@@ -1,4 +1,10 @@
 {
+  "record_type": "historical_archive_manifest",
+  "superseded_for_current_candidate_by": {
+    "product_source_sha": "5029b12b139ebaf45a6bdb29eb8bd908345d4002",
+    "action_run": "49075928047",
+    "archive_sha256": "ab59b482620642741688cc6e9c37c6edab54c7e5d5bb14a485e722d286010aa6"
+  },
   "classification": "C_DEVICE_BUILD_PASS_SIGNING_BLOCKED",
   "product_source_sha": "09c0f7104d550739defcaa451158d3fb5312ab30",
   "bundle_id": "com.yujian.ai.ios",

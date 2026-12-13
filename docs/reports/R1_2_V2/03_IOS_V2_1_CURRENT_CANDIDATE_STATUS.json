@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "recorded_at_utc": "2026-12-13",
+  "candidate": {
+    "repository": "pan277942135/Yujian_App_iOS",
+    "branch": "codex/yujian-r1-2-v2",
+    "source_sha": "5029b12b139ebaf45a6bdb29eb8bd908345d4002",
+    "source_sha_scope": "application source tree under test; this report-only commit does not alter it",
+    "tree_sha": "ee9160cf7a59298f6082700c422bd5c648b306de",
+    "simulator_pr_merge_sha": "df0a17600e13fa16a9c3abd7bc1d1138278d5093",
+    "simulator_merge_tree_matches_candidate": true
+  },
+  "states": {
+    "ios_recognition_record_flow": "IOS_RECOGNITION_RECORD_FLOW_PASS_MASK_PENDING",
+    "ios_model_reference_parity": "IOS_MODEL_REFERENCE_PARITY_PENDING",
+    "model_reference_report_status": "MODEL_REFERENCE_PARITY_FAIL",
+    "formal_production_model_admission": false,
+    "ios_mask": "IOS_MASK_PENDING",
+    "ios_full_acceptance_pass": false,
+    "ios_device_build": "C_DEVICE_BUILD_PASS_SIGNING_BLOCKED",
+    "ios_testflight": "IOS_TESTFLIGHT_DEFERRED",
+    "android_parity": "ANDROID_PARITY_PAUSED_BY_SCOPE"
+  },
+  "recognition_evidence": {
+    "attempt_id": "39b48545-ad6f-47f7-b728-9fe4d03b5687",
+    "photo_sha256": "359087f7343aa8df3b78fd1431dee57c2a6298f75e2acbab7a768fc3383afbb5",
+    "detector": {
+      "model": "DET_FISH v0.3",
+      "runtime": "onnxruntime_objc 1.29.0",
+      "model_sha256": "98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1",
+      "confidence": 0.84149169921875,
+      "detection_count": 1
+    },
+    "classifier": {
+      "model": "MODEL_CROP_M1 v0.2",
+      "runtime": "TensorFlowLiteSwift 2.17.0",
+      "model_sha256": "29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18",
+      "top_k": [
+        {"species_key": "yellow_catfish", "name_zh": "黄骨鱼", "class_index": 14, "confidence": 0.9855412840843201},
+        {"species_key": "chinese_catfish", "name_zh": "鲶鱼", "class_index": 3, "confidence": 0.004533804953098297},
+        {"species_key": "snakehead", "name_zh": "黑鱼", "class_index": 11, "confidence": 0.003548799315467477}
+      ],
+      "logit_count": 15
+    },
+    "saved_species_key": "bighead_carp",
+    "saved_species_name_zh": "鳙鱼",
+    "readback_confirmed": true,
+    "delivered_zip_source_run_id": 49072939297,
+    "delivered_zip_source_artifact_id": 16659261997,
+    "evidence_zip_sha256": "8ca897da9050366be26cbad4cc89128ea3dcdefe08e427c1b457d0a6568de696",
+    "evidence_zip_valid": true,
+    "full_run_separate_evidence": {
+      "attempt_id": "fa9f9d41-1422-46d5-bdbc-d488b6a66b2c",
+      "photo_sha256": "359087f7343aa8df3b78fd1431dee57c2a6298f75e2acbab7a768fc3383afbb5",
+      "zip_sha256": "7f1f4bfc3af00fd80efd69582402e9ea02abb1f868be1ca8b393261a8848ec1c",
+      "zip_valid": true
+    },
+    "original_photo_included": false
+  },
+  "vision_evidence": {
+    "attempt_id": "581e71a3-d3c4-4d0e-bd2b-9a7d35fb2f58",
+    "photo_sha256": "359087f7343aa8df3b78fd1431dee57c2a6298f75e2acbab7a768fc3383afbb5",
+    "seedbox_asset_status_after_wait": "notReady",
+    "asset_wait_ms": 120008.97145833324,
+    "deadline_overrun_ms": 8.97145833324,
+    "status_query_count": 232,
+    "max_status_query_ms": 63.135,
+    "overlapping_queries": false,
+    "seedbox_quality_request_count": 0,
+    "foreground_instance_request_count": 1,
+    "foreground_instance_mask_status": "NO_INSTANCE_MASK_OBSERVATION",
+    "mask_return_count": 0,
+    "diagnostic_report_valid": true,
+    "production_mask_admitted": false
+  },
+  "device_archive": {
+    "run_id": 49075928047,
+    "artifact_id": 16659674086,
+    "source_sha": "5029b12b139ebaf45a6bdb29eb8bd908345d4002",
+    "xcode": "27.1",
+    "iphoneos_sdk": "27.1",
+    "architectures": ["arm64"],
+    "device_build_pass": true,
+    "archive_pass": true,
+    "recognition_candidate_admission_enabled": true,
+    "candidate_admission_is_not_formal_production_admission": true,
+    "archive_sha256": "ab59b482620642741688cc6e9c37c6edab54c7e5d5bb14a485e722d286010aa6",
+    "valid_signing_identity_count": 0,
+    "provisioning_profile_count": 0,
+    "signed_ipa_export_pass": false,
+    "ipa_created": false
+  },
+  "simulator_ci": {
+    "fast": {"run_id": 49072939297, "artifact_id": 16659261997, "conclusion": "success"},
+    "full": {"run_id": 49072939271, "artifact_id": 16659247566, "conclusion": "success", "unit_tests_passed": 4, "ui_tests_passed": 5},
+    "xcode27_vision": {
+      "run_id": 49072939269,
+      "artifact_id": 16659389720,
+      "conclusion": "failure",
+      "failure": "Tests/UITests/LaunchFlowTests.swift:222 result_summary.json accessibility existence assertion",
+      "attempt_and_photo_sha_assertions_passed": true
+    }
+  },
+  "historical_d4_warm_runs": {
+    "status": "D4_CI_PASS",
+    "source_sha": "d07b23b158b0851d35b05454ece38c97bbe6f0f0",
+    "durations_seconds": [682, 582, 539],
+    "median_seconds": 582,
+    "max_seconds": 682,
+    "repeated_in_this_delivery": false
+  },
+  "unverified_or_deferred": [
+    "formal_production_model_admission",
+    "trusted_vision_fish_mask",
+    "apple_signing_and_installable_ipa",
+    "iphone_camera_and_permissions_path",
+    "iphone_device_qa",
+    "testflight",
+    "new_android_runtime_parity"
+  ]
+}

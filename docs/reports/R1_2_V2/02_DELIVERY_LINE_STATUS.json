@@ -142,5 +142,14 @@
       },
       "best_verified_source_sha": "d07b23b158b0851d35b05454ece38c97bbe6f0f0"
     }
+  },
+  "current_candidate_addendum": {
+    "record_scope": "Existing V2.0 source and run identities above are historical source-specific evidence, not the current V2.1 candidate status.",
+    "application_source_sha": "5029b12b139ebaf45a6bdb29eb8bd908345d4002",
+    "current_report": "03_IOS_V2_1_CURRENT_CANDIDATE_DELIVERY.md",
+    "machine_readable_status": "03_IOS_V2_1_CURRENT_CANDIDATE_STATUS.json",
+    "recognition_record_flow": "IOS_RECOGNITION_RECORD_FLOW_PASS_MASK_PENDING",
+    "mask": "IOS_MASK_PENDING",
+    "device_build": "C_DEVICE_BUILD_PASS_SIGNING_BLOCKED"
   }
 }

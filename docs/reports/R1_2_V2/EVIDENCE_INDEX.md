@@ -26,5 +26,12 @@ All controlled image/tensor evidence comes from the licensed CC-BY-3.0 test fixt
 - Detector DET_FISH v0.3 SHA-256: `98257b953b0e9f8aa673572fe4a9749a730ed8a2c014a42b7c492a0e3592c9a1`.
 - Classifier MODEL_CROP_M1 v0.2 SHA-256: `29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352ccce18`.
 - iOS Canonical RGB8 SHA-256: `d8829d55650d234d017145494fcc21f7c5d3986e243039f375df5707d3b80b11`.
-- Unsigned iOS Archive SHA-256: `c3cfb51297fde227761ec703c25d5d19561ec75dc88acbd10178b16093580e36`; no signed IPA exists.
+- Historical unsigned Archive for source `09c0f7104d550739defcaa451158d3fb5312ab30`, Run `48993950951`, SHA-256 `c3cfb51297fde227761ec703c25d5d19561ec75dc88acbd10178b16093580e36`; superseded for current candidate `5029b12b139ebaf45a6bdb29eb8bd908345d4002` by Run `49075928047` / SHA-256 `ab59b482620642741688cc6e9c37c6edab54c7e5d5bb14a485e722d286010aa6`; no signed IPA exists.
 - E01 decode difference heatmap: `A_RECOGNITION/E01_decoder_difference_heatmap.png`.
+
+## V2.1 current iOS candidate `5029b12b139ebaf45a6bdb29eb8bd908345d4002`
+
+- Current A/D Fast run `49072939297`, artifact `16659261997`, contains the delivered ZIP for Attempt `39b48545…` (ZIP SHA-256 `8ca897da…`). Full UI run `49072939271`, artifact `16659247566`, independently validates a second ZIP for Attempt `fa9f9d41…` (ZIP SHA-256 `7f1f4bfc…`); both use the same photo SHA. PR workflow merge SHA `df0a17600e13fa16a9c3abd7bc1d1138278d5093` has the same Git tree as the candidate HEAD.
+- Current Xcode 27 Vision run `49072939269`, artifact `16659389720`: Vision report validation is valid but no Mask was returned; workflow fails the retained `result_summary.json` preview-row accessibility assertion after same-Attempt and Photo-SHA checks.
+- Current exact-HEAD arm64 Device Build / unsigned Archive run `49075928047`, artifact `16659674086`; Archive ZIP SHA-256 `ab59b482620642741688cc6e9c37c6edab54c7e5d5bb14a485e722d286010aa6`; no signing identity/profile or IPA.
+- Current candidate A business-flow, Evidence ZIP, Vision Mask, Device Archive and CI statuses: `03_IOS_V2_1_CURRENT_CANDIDATE_DELIVERY.md` and machine-readable `03_IOS_V2_1_CURRENT_CANDIDATE_STATUS.json`.

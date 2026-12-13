@@ -1,5 +1,7 @@
 # B 线分割 Provider 对照
 
+本表为先前探索证据的概览。V2.1 当前候选已另做一次有界 SeedBox 状态等待及一次 Foreground Instance 兜底；没有 Mask 输出，且按失败策略不再重复请求。当前 Attempt、精确计时、错误状态及截图见 [`03_IOS_V2_1_CURRENT_CANDIDATE_DELIVERY.md`](../03_IOS_V2_1_CURRENT_CANDIDATE_DELIVERY.md)。
+
 | Provider | 实测 | 当前结论 |
 |---|---|---|
 | Vision GenerateIterativeSegmentationRequest(seedBox:) | Xcode 27 Simulator asset 下载后仍 notReady；Fast 请求 VisionError 21；Balanced/Accurate 跳过 | 无真实 Mask，不能生产准入 |

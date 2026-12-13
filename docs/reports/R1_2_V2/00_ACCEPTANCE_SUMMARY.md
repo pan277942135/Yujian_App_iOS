@@ -22,3 +22,7 @@
 - D prime 与三次暖跑工作流：Run [48999859087](https://github.com/pan277942135/Yujian_App_iOS/actions/runs/48999859087)。
 
 GitHub 仓库保持 Public，符合用户选择。候选保持 Level 1 诊断身份。严格模型参考与跨平台 Parity 未通过；unsigned Archive 不是 IPA。完整阻断条件、阶段耗时、缓存记录及原始 artifact 见本目录各线报告和 `EVIDENCE_INDEX.md`。
+
+## V2.1 当前候选增补（2026-12-13）
+
+上述来源表记录的是各历史候选。当前 iOS 候选为 `5029b12b139ebaf45a6bdb29eb8bd908345d4002`：真实 App 识鱼记录闭环与同次 Evidence ZIP 重开通过，状态为 `IOS_RECOGNITION_RECORD_FLOW_PASS_MASK_PENDING`；严格模型参考仍 `IOS_MODEL_REFERENCE_PARITY_PENDING`。Vision 未取得可信 Mask，状态 `IOS_MASK_PENDING`。当前 SHA 的 Fast / Full Simulator 通过；Xcode 27 workflow 因 `result_summary.json` ZIP 预览行的可访问性断言失败，不登记整线 CI PASS。精确候选 Device Build 与 unsigned Archive 通过，因无有效签名身份和 profile 不能导出 IPA，状态 `C_DEVICE_BUILD_PASS_SIGNING_BLOCKED`。完整指标、截图和 Actions artifact 身份见 [`03_IOS_V2_1_CURRENT_CANDIDATE_DELIVERY.md`](03_IOS_V2_1_CURRENT_CANDIDATE_DELIVERY.md) 与 [`03_IOS_V2_1_CURRENT_CANDIDATE_STATUS.json`](03_IOS_V2_1_CURRENT_CANDIDATE_STATUS.json)。
