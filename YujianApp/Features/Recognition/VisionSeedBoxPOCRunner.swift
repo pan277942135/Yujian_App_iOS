@@ -11,7 +11,7 @@ import YujianDomain
 @available(iOS 27.0, *)
 enum VisionSeedBoxPOCRunner {
     private static let assetStatusQueryMaxMilliseconds = 2_000
-    private static let assetReadyWaitMaxMilliseconds = 8_000
+    private static let assetReadyWaitMaxMilliseconds = 120_000
 
     static func displayableOverlayData(
         attemptID: UUID,

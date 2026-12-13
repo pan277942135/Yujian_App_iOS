@@ -125,7 +125,12 @@ final class LaunchFlowTests: XCTestCase {
         let speciesPicker = app.descendants(matching: .any)
             .matching(identifier: "catch-species-picker")
             .firstMatch
+        for _ in 0..<4 {
+            if speciesPicker.exists && speciesPicker.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(speciesPicker.waitForExistence(timeout: 10))
+        XCTAssertTrue(speciesPicker.isHittable)
         speciesPicker.tap()
         let alternateOption = app.buttons.matching(
             NSPredicate(format: "label IN %@", correctionCandidates)
