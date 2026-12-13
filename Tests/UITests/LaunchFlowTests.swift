@@ -318,40 +318,53 @@ final class LaunchFlowTests: XCTestCase {
     private func visiblePhotosPickerMedia(in app: XCUIApplication, below navigationBar: XCUIElement) -> XCUIElement? {
         let deadline = ProcessInfo.processInfo.systemUptime + 20
         var latestTree = app.debugDescription
-        var latestInventory = ""
+        var latestCandidate = "No single-photo accessibility leaf was found."
         repeat {
             latestTree = app.debugDescription
-            let applicationFrame = app.frame
-            let minimumTileWidth = applicationFrame.width * 0.20
-            let minimumTileHeight = applicationFrame.height * 0.08
-            let eligibleTypes: [XCUIElement.ElementType] = [.cell, .image, .button]
-            let visibleMedia = app.descendants(matching: .any).allElementsBoundByIndex.filter { element in
-                guard eligibleTypes.contains(element.elementType),
-                      element.isHittable,
-                      applicationFrame.intersects(element.frame),
-                      element.frame.minY >= navigationBar.frame.maxY,
-                      element.frame.width >= minimumTileWidth,
-                      element.frame.height >= minimumTileHeight
-                else { return false }
-                let aspectRatio = element.frame.width / element.frame.height
-                return (0.65...1.45).contains(aspectRatio)
-            }
-            latestInventory = visibleMedia.map { element in
-                "type=\(element.elementType) identifier=\(element.identifier.debugDescription) label=\(element.label.debugDescription) enabled=\(element.isEnabled) hittable=\(element.isHittable) frame=\(NSCoder.string(for: element.frame))"
-            }.joined(separator: "\n")
-            if let mediaItem = visibleMedia.sorted(by: { lhs, rhs in
-                if lhs.frame.minY != rhs.frame.minY { return lhs.frame.minY < rhs.frame.minY }
-                return lhs.frame.minX < rhs.frame.minX
-            }).first {
-                addTextAttachment("photos-picker-accessibility-tree", contents: latestTree)
-                addTextAttachment("photos-picker-visible-media-elements", contents: latestInventory)
-                return mediaItem
+            if let mediaLabel = firstPhotoMediaLeafLabel(in: latestTree) {
+                let mediaItem = app.descendants(matching: .any)
+                    .matching(NSPredicate(format: "label == %@", mediaLabel))
+                    .firstMatch
+                if mediaItem.exists {
+                    let mediaFrame = mediaItem.frame
+                    let applicationFrame = app.frame
+                    let aspectRatio = mediaFrame.height > 0 ? mediaFrame.width / mediaFrame.height : 0
+                    let isVisiblePhotoTile = applicationFrame.intersects(mediaFrame)
+                        && mediaFrame.minY >= navigationBar.frame.maxY
+                        && mediaFrame.width >= applicationFrame.width * 0.20
+                        && mediaFrame.height >= applicationFrame.height * 0.08
+                        && (0.65...1.45).contains(aspectRatio)
+                    let isHittable = mediaItem.isHittable
+                    latestCandidate = "role=\(mediaItem.elementType) label=\(mediaLabel.debugDescription) enabled=\(mediaItem.isEnabled) hittable=\(isHittable) frame=\(NSCoder.string(for: mediaFrame))"
+                    if isVisiblePhotoTile && isHittable {
+                        addTextAttachment("photos-picker-accessibility-tree", contents: latestTree)
+                        addTextAttachment("photos-picker-visible-media-elements", contents: latestCandidate)
+                        return mediaItem
+                    }
+                } else {
+                    latestCandidate = "Photo leaf disappeared before its label query resolved: \(mediaLabel.debugDescription)"
+                }
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
         } while ProcessInfo.processInfo.systemUptime < deadline
 
         addTextAttachment("photos-picker-accessibility-tree", contents: latestTree)
-        addTextAttachment("photos-picker-visible-media-elements", contents: latestInventory)
+        addTextAttachment("photos-picker-visible-media-elements", contents: latestCandidate)
+        return nil
+    }
+
+    @MainActor
+    private func firstPhotoMediaLeafLabel(in accessibilityTree: String) -> String? {
+        for line in accessibilityTree.split(separator: "\n") {
+            guard let labelStart = line.range(of: "label: '")?.upperBound,
+                  let labelEnd = line[labelStart...].firstIndex(of: "'")
+            else { continue }
+            let label = String(line[labelStart..<labelEnd])
+            guard label.hasPrefix("Photo,"),
+                  label.components(separatedBy: "Photo,").count == 2
+            else { continue }
+            return label
+        }
         return nil
     }
 
