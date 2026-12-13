@@ -139,7 +139,11 @@ final class LaunchFlowTests: XCTestCase {
         let storyField = app.descendants(matching: .any)
             .matching(identifier: "catch-story")
             .firstMatch
-        XCTAssertTrue(storyField.waitForExistence(timeout: 5))
+        for _ in 0..<4 {
+            if storyField.exists { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(storyField.waitForExistence(timeout: 5), "The Result form's story editor did not appear after scrolling.")
         tapAndWaitForKeyboardFocus(storyField)
         storyField.typeText(storyToken)
         let doneFieldButton = app.buttons["catch-focus-done"]
