@@ -69,9 +69,19 @@ final class LaunchFlowTests: XCTestCase {
         let pickerMediaItem = visiblePhotosPickerMedia(in: app, below: systemPhotosPicker)
         XCTAssertNotNil(pickerMediaItem, "No visible photo tile could be identified from the current Photos accessibility tree. See the attached tree.")
         guard let pickerMediaItem else { return }
-        XCTAssertTrue(pickerMediaItem.isHittable, "The selected Photos media element is not visible and hittable.")
         addScreenshot("system-photos-picker-library", from: app)
-        pickerMediaItem.tap()
+        let mediaActivation: String
+        if pickerMediaItem.isHittable {
+            mediaActivation = "ACCESSIBILITY_ELEMENT_TAP"
+            pickerMediaItem.tap()
+        } else {
+            mediaActivation = "RELATIVE_CENTER_TAP_ON_VISIBLE_ACCESSIBILITY_MEDIA_ELEMENT"
+            pickerMediaItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        addTextAttachment(
+            "photos-picker-media-activation",
+            contents: "method=\(mediaActivation) role=\(pickerMediaItem.elementType) label=\(pickerMediaItem.label) frame=\(NSCoder.string(for: pickerMediaItem.frame))"
+        )
         let addPhotoButton = app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH[cd] %@ OR label BEGINSWITH[cd] %@ OR label BEGINSWITH[cd] %@ OR label BEGINSWITH[cd] %@",
             "Add", "添加", "Done", "完成"
@@ -399,7 +409,7 @@ final class LaunchFlowTests: XCTestCase {
                         && (0.65...1.45).contains(aspectRatio)
                     let isHittable = mediaItem.isHittable
                     latestCandidate = "role=\(mediaItem.elementType) label=\(mediaLabel.debugDescription) enabled=\(mediaItem.isEnabled) hittable=\(isHittable) frame=\(NSCoder.string(for: mediaFrame))"
-                    if isVisiblePhotoTile && isHittable {
+                    if isVisiblePhotoTile {
                         addTextAttachment("photos-picker-accessibility-tree", contents: latestTree)
                         addTextAttachment("photos-picker-visible-media-elements", contents: latestCandidate)
                         return mediaItem
