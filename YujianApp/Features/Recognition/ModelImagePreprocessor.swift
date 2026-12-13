@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 import YujianDomain
 
 enum ModelImagePreprocessorError: Error {
@@ -15,8 +16,17 @@ struct CanonicalRGBImage: Sendable {
     let width: Int
     let height: Int
     let pixels: [UInt8]
+    let decoderIdentity: String
+
+    init(width: Int, height: Int, pixels: [UInt8], decoderIdentity: String = "RGB8 buffer") {
+        self.width = width
+        self.height = height
+        self.pixels = pixels
+        self.decoderIdentity = decoderIdentity
+    }
 
     static func decode(_ encoded: Data) throws -> Self {
+        guard encoded.count <= 64_000_000 else { throw ModelImagePreprocessorError.imageTooLarge }
         guard let source = CGImageSourceCreateWithData(encoded as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let sourceWidth = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
@@ -29,8 +39,16 @@ struct CanonicalRGBImage: Sendable {
         let sourcePixels = sourceWidth.multipliedReportingOverflow(by: sourceHeight)
         guard !sourcePixels.overflow else { throw ModelImagePreprocessorError.imageTooLarge }
 
-        // Keep full resolution for ordinary camera photos. ImageIO downsamples 48 MP
-        // captures before decoding so the experimental path stays within phone memory.
+        if CGImageSourceGetType(source) as String? == UTType.jpeg.identifier {
+            let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+            if let decoded = try decodeUnprofiledJPEG(encoded) {
+                return decoded.applyingExifOrientation(orientation)
+            }
+        }
+
+        // The managed fallback retains ImageIO's color handling for embedded ICC
+        // profiles and non-JPEG formats. JPEGs without an ICC profile use the
+        // pinned libjpeg-turbo decoder above to match Android's canonical RGB8.
         let maximumDimension = sourcePixels.partialValue > 16_000_000
             ? min(max(sourceWidth, sourceHeight), 4_096)
             : max(sourceWidth, sourceHeight)
@@ -89,7 +107,76 @@ struct CanonicalRGBImage: Sendable {
                 rgb[target + 2] = rgba[source + 2]
             }
         }
-        return Self(width: image.width, height: image.height, pixels: rgb)
+        let decoder = CGImageSourceGetType(source) as String? == UTType.jpeg.identifier
+            ? "ImageIO/CoreGraphics (embedded ICC profile)"
+            : "ImageIO/CoreGraphics"
+        return Self(width: image.width, height: image.height, pixels: rgb, decoderIdentity: decoder)
+    }
+
+    private static func decodeUnprofiledJPEG(_ encoded: Data) throws -> Self? {
+        var output: UnsafeMutablePointer<UInt8>?
+        var outputWidth = 0
+        var outputHeight = 0
+        let status = encoded.withUnsafeBytes { bytes -> Int32 in
+            guard let address = bytes.bindMemory(to: UInt8.self).baseAddress else { return 1 }
+            return YujianJPEGDecodeRGB(
+                address,
+                bytes.count,
+                2_048,
+                24_000_000,
+                &output,
+                &outputWidth,
+                &outputHeight
+            )
+        }
+        if status == 2 { return nil }
+        guard status == 0, let output, outputWidth > 0, outputHeight > 0 else {
+            if status == 3 { throw ModelImagePreprocessorError.imageTooLarge }
+            throw ModelImagePreprocessorError.invalidImage
+        }
+        defer { YujianJPEGFree(output) }
+        let byteCount = outputWidth * outputHeight * 3
+        let pixels = Array(UnsafeBufferPointer(start: output, count: byteCount))
+        return Self(
+            width: outputWidth,
+            height: outputHeight,
+            pixels: pixels,
+            decoderIdentity: "libjpeg-turbo 3.2.1 RGB8"
+        )
+    }
+
+    func applyingExifOrientation(_ orientation: Int) -> Self {
+        guard (1...8).contains(orientation), orientation != 1 else { return self }
+        let swapsAxes = orientation >= 5
+        let outputWidth = swapsAxes ? height : width
+        let outputHeight = swapsAxes ? width : height
+        var output = [UInt8](repeating: 0, count: outputWidth * outputHeight * 3)
+        for y in 0..<height {
+            for x in 0..<width {
+                let destination: (x: Int, y: Int)
+                switch orientation {
+                case 2: destination = (width - 1 - x, y)
+                case 3: destination = (width - 1 - x, height - 1 - y)
+                case 4: destination = (x, height - 1 - y)
+                case 5: destination = (y, x)
+                case 6: destination = (height - 1 - y, x)
+                case 7: destination = (height - 1 - y, width - 1 - x)
+                case 8: destination = (y, width - 1 - x)
+                default: destination = (x, y)
+                }
+                let sourceOffset = (y * width + x) * 3
+                let destinationOffset = (destination.y * outputWidth + destination.x) * 3
+                output[destinationOffset] = pixels[sourceOffset]
+                output[destinationOffset + 1] = pixels[sourceOffset + 1]
+                output[destinationOffset + 2] = pixels[sourceOffset + 2]
+            }
+        }
+        return Self(
+            width: outputWidth,
+            height: outputHeight,
+            pixels: output,
+            decoderIdentity: decoderIdentity
+        )
     }
 
     func rotated(_ attempt: DetectorOrientationAttempt) -> Self {
@@ -115,7 +202,7 @@ struct CanonicalRGBImage: Sendable {
                 output[destinationOffset + 2] = pixels[sourceOffset + 2]
             }
         }
-        return Self(width: outputWidth, height: outputHeight, pixels: output)
+        return Self(width: outputWidth, height: outputHeight, pixels: output, decoderIdentity: decoderIdentity)
     }
 
     func crop(to normalizedBox: NormalizedFishBox) throws -> Self {
@@ -131,7 +218,7 @@ struct CanonicalRGBImage: Sendable {
             result[destinationOffset..<(destinationOffset + crop.width * 3)] =
                 pixels[sourceOffset..<(sourceOffset + crop.width * 3)]
         }
-        return Self(width: crop.width, height: crop.height, pixels: result)
+        return Self(width: crop.width, height: crop.height, pixels: result, decoderIdentity: decoderIdentity)
     }
 
     /// Reproduces Android's Pillow-compatible separable RGB8 bilinear resize.
@@ -171,7 +258,7 @@ struct CanonicalRGBImage: Sendable {
                 }
             }
         }
-        return Self(width: outputWidth, height: outputHeight, pixels: output)
+        return Self(width: outputWidth, height: outputHeight, pixels: output, decoderIdentity: decoderIdentity)
     }
 
     func detectorTensor(inputSize: Int = 416) -> (data: Data, scale: Float, drawWidth: Int, drawHeight: Int) {
@@ -196,6 +283,10 @@ struct CanonicalRGBImage: Sendable {
     /// Produces the classifier's Pillow-compatible center-fit 224 RGB NCHW tensor.
     func classifierTensor(cropBox: NormalizedFishBox, inputSize: Int = 224) throws -> Data {
         let source = try crop(to: cropBox)
+        return classifierTensor(source: source, inputSize: inputSize)
+    }
+
+    func classifierTensor(source: Self, inputSize: Int = 224) -> Data {
         let scale = min(Double(inputSize) / Double(source.width), Double(inputSize) / Double(source.height))
         let drawWidth = max(1, Int(Double(source.width) * scale))
         let drawHeight = max(1, Int(Double(source.height) * scale))

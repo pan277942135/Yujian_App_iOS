@@ -26,7 +26,7 @@ CLASSIFIER_SHA256 = "29c2f2fd1608178f023b8e35edf632c0dd685df4a7ae1c3562220a7352c
 ANDROID_SOURCE = {
     "repository": "pan277942135/Yujian_App_Aistudio",
     "branch": "main",
-    "commit": "a0bf3eb481e988f2977f41f484a22c77470d0c0c",
+    "commit": "ff46dd97464e03e78b6930fdc8c2dcbd2c32fb2d",
 }
 
 

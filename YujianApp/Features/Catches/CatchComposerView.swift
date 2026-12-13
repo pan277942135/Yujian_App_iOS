@@ -8,6 +8,11 @@ struct CatchComposerView: View {
 
     let photo: PhotoDraft?
     let recognition: NativeRecognitionResult?
+    let maskOverlayData: Data?
+    let visionPOCSummary: String?
+    let isRunningVisionPOC: Bool
+    let hasRunVisionPOC: Bool
+    let onRunVisionMaskDiagnostics: (@MainActor () async -> Void)?
 
     @State private var species: [ModelSpecies] = []
     @State private var selectedSpeciesKey = ""
@@ -20,6 +25,7 @@ struct CatchComposerView: View {
     @State private var saveError: String?
     @State private var saveConfirmation: String?
     @State private var isSavingCatch = false
+    @State private var showVisionKitSubjectLiftPOC = false
     @FocusState private var focusedField: InputField?
 
     private enum InputField: Hashable {
@@ -29,9 +35,22 @@ struct CatchComposerView: View {
         case story
     }
 
-    init(photo: PhotoDraft?, recognition: NativeRecognitionResult? = nil) {
+    init(
+        photo: PhotoDraft?,
+        recognition: NativeRecognitionResult? = nil,
+        maskOverlayData: Data? = nil,
+        visionPOCSummary: String? = nil,
+        isRunningVisionPOC: Bool = false,
+        hasRunVisionPOC: Bool = false,
+        onRunVisionMaskDiagnostics: (@MainActor () async -> Void)? = nil
+    ) {
         self.photo = photo
         self.recognition = recognition
+        self.maskOverlayData = maskOverlayData
+        self.visionPOCSummary = visionPOCSummary
+        self.isRunningVisionPOC = isRunningVisionPOC
+        self.hasRunVisionPOC = hasRunVisionPOC
+        self.onRunVisionMaskDiagnostics = onRunVisionMaskDiagnostics
         _selectedSpeciesKey = State(initialValue: recognition?.predictions.first?.speciesKey ?? "")
         _capturedAt = State(initialValue: photo?.capturedAt ?? .now)
     }
@@ -39,6 +58,83 @@ struct CatchComposerView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let recognition {
+                    Section("识别结果") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if let photo {
+                                PhotoPreview(data: maskOverlayData ?? photo.data)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 280)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                                    .accessibilityIdentifier("recognition-result-photo-preview")
+                            }
+
+                            if let prediction = recognition.predictions.first {
+                                Text("模型识别：\(prediction.commonNameZh)")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(AppPalette.deepLake)
+                                    .accessibilityIdentifier("recognition-predicted-species")
+                            }
+
+                            Text(maskOverlayData == nil
+                                 ? "识鱼记录流程通过，轮廓待验"
+                                 : "Vision Mask 候选轮廓已叠加（待真机与人工验收）")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(maskOverlayData == nil ? AppPalette.mistBlueGray : AppPalette.deepLake)
+                                .accessibilityIdentifier("mask-acceptance-status")
+
+                            if let visionPOCSummary {
+                                Text("Vision 诊断：\(visionPOCSummary)")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(AppPalette.mistBlueGray)
+                                    .accessibilityIdentifier("vision-foreground-instance-poc-summary")
+                            }
+
+                            if let onRunVisionMaskDiagnostics {
+                                Button {
+                                    Task { await onRunVisionMaskDiagnostics() }
+                                } label: {
+                                    if isRunningVisionPOC {
+                                        ProgressView("正在运行 Foreground Instance POC…")
+                                    } else if hasRunVisionPOC {
+                                        Label("本次 Foreground POC 已结束", systemImage: "checkmark")
+                                    } else {
+                                        Label("运行 Foreground Instance POC", systemImage: "viewfinder")
+                                    }
+                                }
+                                .disabled(isRunningVisionPOC || hasRunVisionPOC)
+                                .accessibilityIdentifier("run-vision-mask-diagnostics")
+                            }
+
+                            if photo != nil, recognition != nil {
+                                Button {
+                                    showVisionKitSubjectLiftPOC = true
+                                } label: {
+                                    Label("VisionKit 主体提取 POC", systemImage: "person.crop.rectangle")
+                                }
+                                .accessibilityIdentifier("run-visionkit-subject-lift-poc")
+                            }
+
+                            Text("识别编号 · \(recognition.timingContext.attemptID.uuidString.lowercased())")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(AppPalette.mistBlueGray)
+                                .accessibilityIdentifier("recognition-attempt-id")
+                        }
+                    }
+                }
+
+                if recognition == nil, let photo {
+                    Section("鱼获照片") {
+                        PhotoPreview(data: photo.data)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 250)
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                        Text("原图已准备在设备上保存")
+                            .font(.caption)
+                            .foregroundStyle(AppPalette.mistBlueGray)
+                    }
+                }
+
                 Section("鱼种") {
                     if let prediction = recognition?.predictions.first {
                         VStack(alignment: .leading, spacing: 6) {
@@ -75,12 +171,27 @@ struct CatchComposerView: View {
                     } else if species.isEmpty {
                         ProgressView("正在读取鱼种目录…")
                     } else {
-                        Picker(recognition?.predictions.first == nil ? "手动选择鱼种" : "确认或修改鱼种", selection: $selectedSpeciesKey) {
-                            ForEach(species) { item in
-                                Text(item.commonNameZh).tag(item.speciesKey)
+                        Text(recognition?.predictions.first == nil ? "选择鱼种" : "确认或修改鱼种")
+                            .font(.subheadline.weight(.medium))
+                            .accessibilityIdentifier("catch-species-picker")
+                        ForEach(species) { item in
+                            Button {
+                                selectedSpeciesKey = item.speciesKey
+                            } label: {
+                                HStack {
+                                    Text(item.commonNameZh)
+                                    Spacer()
+                                    if selectedSpeciesKey == item.speciesKey {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(AppPalette.deepLake)
+                                    }
+                                }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(item.commonNameZh)
+                            .accessibilityIdentifier("catch-species-option-\(item.speciesKey)")
                         }
-                        .accessibilityIdentifier("catch-species-picker")
                     }
 
                     Text(recognition?.predictions.first == nil
@@ -110,26 +221,25 @@ struct CatchComposerView: View {
                         .accessibilityIdentifier("catch-story")
                 }
 
-                if let photo {
-                    Section("鱼获照片") {
-                        PhotoPreview(data: photo.data)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 250)
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-                        Text("原图已准备在设备上保存")
-                            .font(.caption)
-                            .foregroundStyle(AppPalette.mistBlueGray)
-                    }
-                }
-
                 Section {
                     Text("记录保存在本机，可在鱼获详情中查看。")
                         .font(.caption)
                         .foregroundStyle(AppPalette.mistBlueGray)
                 }
             }
-            .navigationTitle("记录鱼获")
+            .navigationTitle(recognition == nil ? "记录鱼获" : "识鱼结果")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showVisionKitSubjectLiftPOC) {
+                if #available(iOS 17.0, *), let photo, let recognition {
+                    VisionKitSubjectLiftPOCView(photo: photo, recognition: recognition)
+                } else {
+                    ContentUnavailableView(
+                        "VisionKit POC 不可用",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text("需要支持 VisionKit 主体提取的 iOS 设备。")
+                    )
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
@@ -405,6 +515,15 @@ struct CatchComposerView: View {
                         context: recognition.timingContext,
                         phase: "catch_readback_confirmed"
                     )
+                    do {
+                        try await RecognitionEvidenceExporter.persistConfirmedRecognitionEvidence(
+                            context: recognition.timingContext,
+                            result: recognition
+                        )
+                    } catch {
+                        saveError = "鱼获已保存并完成回读，但本次识别 Evidence ZIP 未能生成。请检查设备存储空间后重试。"
+                        return
+                    }
                 }
             }
             saveConfirmation = "已保存到本机，并完成鱼种、时间和照片标识回读。"

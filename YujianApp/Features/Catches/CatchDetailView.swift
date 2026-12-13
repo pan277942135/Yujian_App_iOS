@@ -1,9 +1,16 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct CatchDetailView: View {
     let record: SavedFishCatch
     @State private var showRemoteSync = false
+    @State private var showEvidenceExporter = false
+    @State private var showEvidencePreview = false
+    @State private var evidenceDocument = RecognitionEvidenceDocument(data: Data())
+    @State private var evidenceFilename = "recognition-evidence.zip"
+    @State private var evidenceContents: RecognitionEvidenceZIPContents?
+    @State private var evidenceError: String?
 
     var body: some View {
         ScrollView {
@@ -15,6 +22,7 @@ struct CatchDetailView: View {
                         .scaledToFit()
                         .frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 20))
+                        .accessibilityIdentifier("catch-detail-photo")
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -60,6 +68,12 @@ struct CatchDetailView: View {
                     Text(record.capturedAt.formatted(date: .long, time: .shortened))
                         .font(.subheadline)
                         .foregroundStyle(AppPalette.mistBlueGray)
+                    if record.entrySource == "recognition_candidate" {
+                        Text("识别编号 · \(record.clientRecordID)")
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(AppPalette.mistBlueGray)
+                            .accessibilityIdentifier("catch-detail-recognition-attempt-id")
+                    }
                 }
 
                 if let length = record.lengthCentimeters {
@@ -80,6 +94,18 @@ struct CatchDetailView: View {
                             .font(.body)
                             .foregroundStyle(AppPalette.deepLake)
                     }
+                }
+
+                if record.entrySource == "recognition_candidate" {
+                    Button {
+                        beginEvidenceExport()
+                    } label: {
+                        Label("导出并打开本次识别 Evidence ZIP", systemImage: "doc.zipper")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(AppPalette.deepLake)
+                    .accessibilityIdentifier("export-and-open-recognition-evidence")
                 }
             }
             .padding(20)
@@ -105,6 +131,65 @@ struct CatchDetailView: View {
         }
         .sheet(isPresented: $showRemoteSync) {
             CatchRemoteSyncView(record: record)
+        }
+        .fileExporter(
+            isPresented: $showEvidenceExporter,
+            document: evidenceDocument,
+            contentType: .zip,
+            defaultFilename: evidenceFilename
+        ) { result in
+            switch result {
+            case let .success(url):
+                do {
+                    evidenceContents = try RecognitionEvidenceZIPContents.read(
+                        from: url,
+                        expectedAttemptID: record.clientRecordID
+                    )
+                    showEvidencePreview = true
+                } catch {
+                    evidenceError = "导出文件无法打开，或内容与当前鱼获记录编号不一致。"
+                }
+            case .failure:
+                evidenceError = "Evidence ZIP 导出未完成。请重试并选择一个可写入的位置。"
+            }
+        }
+        .sheet(isPresented: $showEvidencePreview) {
+            if let evidenceContents {
+                RecognitionEvidenceZIPPreview(contents: evidenceContents)
+            }
+        }
+        .alert("Evidence ZIP", isPresented: evidenceErrorPresented) {
+            Button("知道了", role: .cancel) { evidenceError = nil }
+        } message: {
+            Text(evidenceError ?? "请重试。")
+        }
+    }
+
+    private var evidenceErrorPresented: Binding<Bool> {
+        Binding(
+            get: { evidenceError != nil },
+            set: { if !$0 { evidenceError = nil } }
+        )
+    }
+
+    private func beginEvidenceExport() {
+        guard let url = RecognitionEvidenceExporter.confirmedEvidenceURL(attemptID: record.clientRecordID),
+              FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url)
+        else {
+            evidenceError = "找不到这次识别已保存的 Evidence ZIP。"
+            return
+        }
+        do {
+            evidenceContents = try RecognitionEvidenceZIPContents.read(
+                data: data,
+                expectedAttemptID: record.clientRecordID
+            )
+            evidenceDocument = RecognitionEvidenceDocument(data: data)
+            evidenceFilename = url.lastPathComponent
+            showEvidenceExporter = true
+        } catch {
+            evidenceError = "本地 Evidence ZIP 校验失败，无法导出。"
         }
     }
 

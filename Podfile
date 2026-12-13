@@ -17,4 +17,8 @@ target 'YujianApp' do
 
   pod 'TensorFlowLiteSwift/Core', '2.17.0'
   pod 'TensorFlowLiteSwift/Privacy', '2.17.0'
+
+  target 'YujianAppTests' do
+    inherit! :search_paths
+  end
 end

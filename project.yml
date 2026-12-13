@@ -19,18 +19,29 @@ targets:
         buildPhase: resources
       - path: Models/Classifier/fish_classifier_v0_2.tflite
         buildPhase: resources
+      - path: ThirdPartyNotices/libjpeg-turbo/README.txt
+        buildPhase: resources
+      - path: ThirdPartyNotices/libjpeg-turbo/LICENSE.md
+        buildPhase: resources
+      - path: ThirdPartyNotices/libjpeg-turbo/README.ijg
+        buildPhase: resources
     dependencies:
       - package: YujianDomain
+      - framework: Native/libjpeg-turbo.xcframework
+        embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yujian.ai.ios
-        PRODUCT_NAME: 渔见 AI
+        PRODUCT_NAME: YujianApp
         EXECUTABLE_NAME: YujianApp
         SWIFT_VERSION: "6.0"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: YujianApp/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: YujianApp/Features/Recognition/YujianApp-Bridging-Header.h
+        YUJIAN_RECOGNITION_CANDIDATE_ADMISSION: "NO"
+        HEADER_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Native/include
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
   YujianAppUITests:
@@ -38,8 +49,6 @@ targets:
     platform: iOS
     sources:
       - path: Tests/UITests
-      - path: Tests/UITests/Resources/yellow_catfish_cc_by_3_0.jpg
-        buildPhase: resources
     dependencies:
       - target: YujianApp
     settings:
@@ -48,12 +57,30 @@ targets:
         SWIFT_VERSION: "6.0"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+  YujianAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/UnitTests
+      - path: Tests/UITests/Resources/yellow_catfish_cc_by_3_0.jpg
+        buildPhase: resources
+    dependencies:
+      - target: YujianApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yujian.ai.ios.tests
+        SWIFT_VERSION: "6.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   YujianApp:
     build:
       targets:
         YujianApp: all
         YujianAppUITests: [test]
+        YujianAppTests: [test]
     test:
       targets:
+        - YujianAppTests
         - YujianAppUITests

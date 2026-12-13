@@ -11,6 +11,10 @@ licensed positive smoke input. It is not a 15-class accuracy benchmark.
 - SHA-256: `9e8d67756076cd28d7c5ca76594aae75ee311cb6f2ff0965af554d2633afa3ee`
 - Image changes: none by this project; the source is the Wikimedia-served 960 px thumbnail.
 
-The Simulator test passes this image through the same app capture handoff,
-ONNX detector, single-fish gate, TFLite classifier, result form, local save,
-and readback as a selected photo. The app target does not bundle this fixture.
+The Simulator regression script imports this image into the booted Simulator's
+Photos library with `simctl addmedia`. The UI test opens the app's system
+PhotosPicker and selects the library item before running the ONNX detector,
+single-fish gate, TFLite classifier, independent Result page, local save,
+restart readback, and same-attempt Evidence ZIP export/open flow. The UI test
+does not receive photo bytes through launch arguments or environment variables.
+The app target does not bundle this fixture.

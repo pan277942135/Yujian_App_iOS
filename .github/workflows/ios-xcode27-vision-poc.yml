@@ -13,6 +13,12 @@ on:
       - "scripts/**"
       - ".github/workflows/ios-xcode27-vision-poc.yml"
   workflow_dispatch:
+    inputs:
+      run_vision_poc:
+        description: Run the bounded Vision Mask provider check after its environment is ready
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,16 +47,73 @@ jobs:
           grep -q '^27\.' artifacts/iphonesimulator-sdk-version.txt
           grep -Eq 'Swift version 6\.[2-9]' artifacts/swift-version.txt
       - name: Select an iOS 27 Simulator when available
+        env:
+          RUN_VISION_POC: ${{ github.event_name == 'workflow_dispatch' && inputs.run_vision_poc }}
         run: |
-          echo 'YUJIAN_EXPECT_VISION_POC=1' >> "$GITHUB_ENV"
+          run_vision_poc=0
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$RUN_VISION_POC" == "true" ]]; then
+            run_vision_poc=1
+          fi
+          echo "YUJIAN_EXPECT_VISION_POC=$run_vision_poc" >> "$GITHUB_ENV"
+          echo "YUJIAN_RUN_VISION_POC=$run_vision_poc" >> "$GITHUB_ENV"
           if python3 -c 'import json,re,sys; d=json.load(open(sys.argv[1]))["devices"]; sys.exit(0 if any(re.search(r"iOS-27(?:-|$)", runtime) and any(device["isAvailable"] and device["name"].startswith("iPhone") for device in group) for runtime,group in d.items()) else 1)' artifacts/simulator-devices.json; then
             echo 'YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR=27' >> "$GITHUB_ENV"
-            printf 'iOS 27 iPhone Simulator is available and selected for the POC.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            if [[ "$run_vision_poc" == "1" ]]; then
+              printf 'iOS 27 iPhone Simulator is available and selected for the explicitly requested Vision POC.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            else
+              printf 'iOS 27 iPhone Simulator is available for the Xcode 27 regression; the Vision provider POC is skipped by default.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            fi
           else
-            printf 'No iOS 27 iPhone Simulator runtime is installed; the app regression will use an available iPhone Simulator and Vision runtime execution remains pending.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            if [[ "$run_vision_poc" == "1" ]]; then
+              printf 'No iOS 27 iPhone Simulator runtime is installed; the app regression will use an available iPhone Simulator and Vision runtime execution remains pending.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            else
+              printf 'No iOS 27 iPhone Simulator runtime is installed; the app regression will use an available iPhone Simulator and no Vision provider request will run.\n' | tee artifacts/vision-simulator-runtime-status.txt
+            fi
           fi
+      - name: Compute pinned JPEG decoder cache identity
+        id: jpeg-key
+        run: |
+          python3 scripts/libjpeg_turbo_cache_identity.py > artifacts/libjpeg-turbo-ios-build-identity.json
+          fingerprint="$(python3 -c 'import json; print(json.load(open("artifacts/libjpeg-turbo-ios-build-identity.json"))["fingerprint"])')"
+          echo "key=ios-libjpeg-turbo-${{ runner.os }}-${{ runner.arch }}-$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore validated pinned JPEG decoder XCFramework
+        id: jpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            Native/libjpeg-turbo.xcframework
+            Native/include
+            Native/.yujian-libjpeg-turbo-ios-build.json
+          key: ${{ steps.jpeg-key.outputs.key }}
+      - name: Record JPEG decoder cache status
+        env:
+          CACHE_KEY: ${{ steps.jpeg-key.outputs.key }}
+          CACHE_HIT: ${{ steps.jpeg-cache.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.jpeg-cache.outputs.cache-matched-key }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = {
+              "key": os.environ["CACHE_KEY"],
+              "exact_cache_hit": os.environ.get("CACHE_HIT") == "true",
+              "matched_key": os.environ.get("CACHE_MATCHED_KEY") or None,
+              "integrity_gate": "pinned source, build script, Xcode/SDK versions, and XCFramework architectures",
+          }
+          Path("artifacts/libjpeg-turbo-cache-status.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
       - name: Install XcodeGen
         run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+      - name: Set up cached preprocessing experiment runtimes
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-preprocessing-experiments.txt
+      - name: Install pinned preprocessing experiment runtimes
+        run: python -m pip install --disable-pip-version-check -r requirements-preprocessing-experiments.txt
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
       - name: Materialize locked CocoaPods dependency graph
@@ -85,6 +148,15 @@ jobs:
         env:
           YUJIAN_ALLOW_MODEL_REFERENCE_PARITY_FAILURE: "1"
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
+      - name: Save validated pinned JPEG decoder XCFramework
+        if: ${{ success() && steps.jpeg-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Native/libjpeg-turbo.xcframework
+            Native/include
+            Native/.yujian-libjpeg-turbo-ios-build.json
+          key: ${{ steps.jpeg-key.outputs.key }}
       - name: Upload Xcode 27 admission evidence
         if: always()
         uses: actions/upload-artifact@v4

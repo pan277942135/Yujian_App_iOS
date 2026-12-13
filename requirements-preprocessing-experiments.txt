@@ -1,0 +1,4 @@
+ai-edge-litert==2.4.1
+numpy==2.2.6
+onnxruntime==1.29.0
+Pillow==11.3.0

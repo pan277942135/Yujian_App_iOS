@@ -28,6 +28,9 @@ struct RecognitionView: View {
     @State private var evidenceFilename = "recognition-evidence.zip"
     @State private var evidenceExportMessage: String?
     @State private var visionPOCSummary: String?
+    @State private var isRunningVisionPOC = false
+    @State private var visionOverlayData: Data?
+    @State private var visionPOCAttemptID: UUID?
 
     var body: some View {
         NavigationStack {
@@ -95,7 +98,7 @@ struct RecognitionView: View {
                                 }
                             }
                             .buttonStyle(.bordered)
-                            .disabled(isPreparingEvidence)
+                            .disabled(isPreparingEvidence || isRunningVisionPOC)
                             .accessibilityIdentifier("export-recognition-evidence")
                             if let evidenceExportMessage {
                                 Text(evidenceExportMessage)
@@ -155,12 +158,7 @@ struct RecognitionView: View {
             }
             .sheet(isPresented: $showCatchForm) {
                 if let selectedPhoto {
-                    CatchComposerView(
-                        photo: selectedPhoto,
-                        recognition: RecognitionAdmission.isEnabled && recognitionResult?.predictions.isEmpty == false
-                            ? recognitionResult
-                            : nil
-                    )
+                    catchComposer(for: selectedPhoto)
                 }
             }
             .alert("相机不可用", isPresented: $showCameraUnavailable) {
@@ -267,6 +265,8 @@ struct RecognitionView: View {
             lastEvidenceContext = nil
             lastFailureCode = nil
             visionPOCSummary = nil
+            visionOverlayData = nil
+            visionPOCAttemptID = nil
             let recognitionAttemptID = RecognitionAdmission.isEnabled ? UUID() : photo.id
             let context = RecognitionTimingContext(
                 sessionID: photo.id,
@@ -369,10 +369,10 @@ struct RecognitionView: View {
                     .accessibilityIdentifier("classifier-tensor-contract")
             }
             if let visionPOCSummary {
-                Text("Vision SeedBox POC：\(visionPOCSummary)")
+                Text("Vision Mask POC：\(visionPOCSummary)")
                     .font(.caption2.monospaced())
                     .foregroundStyle(AppPalette.mistBlueGray)
-                    .accessibilityIdentifier("vision-seedbox-poc-summary")
+                    .accessibilityIdentifier("vision-mask-poc-summary")
             }
             if result.predictions.first != nil {
                 Button {
@@ -411,6 +411,26 @@ struct RecognitionView: View {
         )
     }
 
+    @ViewBuilder
+    private func catchComposer(for photo: PhotoDraft) -> some View {
+        let currentRecognition = RecognitionAdmission.isEnabled
+            && recognitionResult?.predictions.isEmpty == false
+            ? recognitionResult
+            : nil
+        CatchComposerView(
+            photo: photo,
+            recognition: currentRecognition,
+            maskOverlayData: currentRecognition == nil ? nil : visionOverlayData,
+            visionPOCSummary: currentRecognition == nil ? nil : visionPOCSummary,
+            isRunningVisionPOC: isRunningVisionPOC,
+            hasRunVisionPOC: currentRecognition?.timingContext.attemptID == visionPOCAttemptID,
+            onRunVisionMaskDiagnostics: {
+                guard let currentRecognition else { return }
+                await runVisionForegroundMaskPOC(photo: photo, result: currentRecognition)
+            }
+        )
+    }
+
     @MainActor
     private func prepareEvidenceExport() async {
         guard let context = lastEvidenceContext, !isPreparingEvidence else { return }
@@ -425,15 +445,7 @@ struct RecognitionView: View {
             )
             evidenceDocument = export.document
             evidenceFilename = export.filename
-            if ProcessInfo.processInfo.arguments.contains("--recognition-test-export-evidence") {
-                _ = try RecognitionEvidenceExporter.persistForUITest(
-                    export.document,
-                    filename: export.filename
-                )
-                evidenceExportMessage = "Evidence ZIP 已写入测试验证目录。"
-            } else {
-                showEvidenceExporter = true
-            }
+            showEvidenceExporter = true
         } catch {
             evidenceExportMessage = "当前识别尝试的诊断记录不完整，暂时无法导出。"
         }
@@ -570,12 +582,49 @@ struct RecognitionView: View {
         }
     }
 
-    #if compiler(>=6.2)
+    @MainActor
+    private func runVisionForegroundMaskPOC(photo: PhotoDraft, result: NativeRecognitionResult) async {
+        guard !isRunningVisionPOC,
+              selectedPhoto?.id == photo.id,
+              recognitionResult?.timingContext.attemptID == result.timingContext.attemptID,
+              visionPOCAttemptID != result.timingContext.attemptID
+        else { return }
+        visionPOCAttemptID = result.timingContext.attemptID
+        isRunningVisionPOC = true
+        defer { isRunningVisionPOC = false }
+
+        let summary = await VisionForegroundMaskPOCRunner.run(photo: photo, result: result)
+        let overlayData = VisionForegroundMaskPOCRunner.displayableOverlayData(
+            attemptID: result.timingContext.attemptID,
+            expectedPhotoSHA256: result.timingContext.photoSHA256
+        )
+        guard selectedPhoto?.id == photo.id,
+              recognitionResult?.timingContext.attemptID == result.timingContext.attemptID
+        else { return }
+        visionPOCSummary = summary
+        visionOverlayData = overlayData
+    }
+
     @MainActor
     private func runVisionSeedBoxPOC(photo: PhotoDraft, result: NativeRecognitionResult) async {
+        #if compiler(>=6.2)
+        guard !isRunningVisionPOC,
+              selectedPhoto?.id == photo.id,
+              recognitionResult?.timingContext.attemptID == result.timingContext.attemptID,
+              visionPOCAttemptID != result.timingContext.attemptID
+        else { return }
+        visionPOCAttemptID = result.timingContext.attemptID
+        isRunningVisionPOC = true
+        defer { isRunningVisionPOC = false }
+
         let summary: String
+        let overlayData: Data?
         if #available(iOS 27.0, *) {
             summary = await VisionSeedBoxPOCRunner.run(photo: photo, result: result)
+            overlayData = VisionSeedBoxPOCRunner.displayableOverlayData(
+                attemptID: result.timingContext.attemptID,
+                expectedPhotoSHA256: result.timingContext.photoSHA256
+            )
         } else {
             for stage in [
                 RecognitionStage.visionAssetStatus,
@@ -594,13 +643,18 @@ struct RecognitionView: View {
                 )
             }
             summary = "UNAVAILABLE_ON_CURRENT_SIMULATOR_OS"
+            overlayData = nil
         }
         guard selectedPhoto?.id == photo.id,
               recognitionResult?.timingContext.attemptID == result.timingContext.attemptID
         else { return }
         visionPOCSummary = summary
+        visionOverlayData = overlayData
+        #else
+        _ = photo
+        _ = result
+        #endif
     }
-    #endif
 
     private func recognitionStatusText(_ status: RecognitionStatus) -> String {
         switch status {

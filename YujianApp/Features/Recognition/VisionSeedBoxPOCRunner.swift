@@ -2,12 +2,53 @@
 import CoreGraphics
 import CoreImage
 import CoreVideo
+import Darwin
 import Foundation
 import ImageIO
+import Vision
 import YujianDomain
 
 @available(iOS 27.0, *)
 enum VisionSeedBoxPOCRunner {
+    private static let assetStatusQueryMaxMilliseconds = 2_000
+    private static let assetReadyWaitMaxMilliseconds = 120_000
+    private static let foregroundInstanceRequestMaxMilliseconds = 30_000
+
+    static func displayableOverlayData(
+        attemptID: UUID,
+        expectedPhotoSHA256: String
+    ) -> Data? {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RecognitionEvidence", isDirectory: true)
+            .appendingPathComponent("VisionSeedBoxPOC", isDirectory: true)
+            .appendingPathComponent(attemptID.uuidString.lowercased(), isDirectory: true)
+        let reportURL = directory.appendingPathComponent("vision-seedbox-poc.json")
+        guard let data = try? Data(contentsOf: reportURL),
+              let report = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (report["attempt_id"] as? String)?.lowercased() == attemptID.uuidString.lowercased(),
+              report["photo_sha256"] as? String == expectedPhotoSHA256
+        else {
+            return nil
+        }
+
+        var overlayNames: [String] = []
+        let qualityModes = report["quality_modes"] as? [[String: Any]] ?? []
+        overlayNames.append(contentsOf: qualityModes.compactMap { mode in
+            guard mode["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY" else { return nil }
+            return mode["overlay_file"] as? String
+        })
+
+        for name in overlayNames where name.hasPrefix("overlay-") && name.hasSuffix(".png")
+            && URL(fileURLWithPath: name).lastPathComponent == name {
+            let overlayURL = directory.appendingPathComponent(name)
+            guard let overlayData = try? Data(contentsOf: overlayURL),
+                  overlayData.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+            else { continue }
+            return overlayData
+        }
+        return nil
+    }
+
     static func run(photo: PhotoDraft, result: NativeRecognitionResult) async -> String {
         let context = result.timingContext
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -60,16 +101,35 @@ enum VisionSeedBoxPOCRunner {
         )
         let seedBox = VisionSeedBoxPOC.visionSeedBox(fromTopLeft: topLeftBox)
         let apiRevision = VisionSeedBoxPOC.apiRevisionDescription(seedBox: seedBox)
+        let statusTimelineStartedAt = RecognitionTimepoint.now
+        var assetStatusTimeline: [[String: Any]] = []
+        var visionFailures: [[String: Any]] = []
         let assetStartedAt = RecognitionTimepoint.now
         await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_asset_status_before")
-        let assetStatusBefore = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
+        let assetStatusBeforeResult = await queryAssetStatus(
+            seedBox: seedBox,
+            deadlineUptimeSeconds: ProcessInfo.processInfo.systemUptime
+                + Double(assetStatusQueryMaxMilliseconds) / 1_000
+        )
+        let assetStatusBeforeSnapshot = assetStatusSnapshot(from: assetStatusBeforeResult)
+        let assetStatusBefore = assetStatusBeforeSnapshot.status
+        assetStatusTimeline.append(assetStatusRecord(
+            phase: "before_download",
+            snapshot: assetStatusBeforeSnapshot,
+            startedAt: statusTimelineStartedAt
+        ))
+        if let error = assetStatusBeforeSnapshot.error {
+            visionFailures.append(["phase": "asset_status_before", "error": error.dictionary])
+        }
         let assetEndedAt = RecognitionTimepoint.now
         await RecognitionDiagnostics.record(
             context: context,
             modelVersion: "APPLE_VISION_SEEDBOX_POC",
             stage: .visionAssetStatus,
             startedAt: assetStartedAt,
-            endedAt: assetEndedAt
+            endedAt: assetEndedAt,
+            status: timingStatus(for: assetStatusBeforeSnapshot),
+            failureReason: timingFailureReason(for: assetStatusBeforeSnapshot)
         )
         await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_asset_status_after")
 
@@ -77,13 +137,27 @@ enum VisionSeedBoxPOCRunner {
         await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_asset_download_before")
         var assetDownloadStatus = "NOT_REQUIRED_ALREADY_READY"
         var assetDownloadFailureCode: String?
-        if assetStatusBefore != .ready {
+        var assetDownloadFailure: VisionErrorDetails?
+        if assetStatusBeforeSnapshot.queryState == .timedOut {
+            assetDownloadStatus = "ASSET_STATUS_QUERY_TIMEOUT"
+            assetDownloadFailureCode = "STATUS_QUERY_TIMED_OUT_BEFORE_DOWNLOAD"
+            assetDownloadFailure = assetStatusBeforeSnapshot.error
+        } else if assetStatusBeforeSnapshot.queryState == .cancelled {
+            assetDownloadStatus = "ASSET_STATUS_QUERY_CANCELLED"
+            assetDownloadFailureCode = "STATUS_QUERY_CANCELLED_BEFORE_DOWNLOAD"
+            assetDownloadFailure = assetStatusBeforeSnapshot.error
+        } else if Task.isCancelled {
+            assetDownloadStatus = "ASSET_STATUS_QUERY_CANCELLED"
+            assetDownloadFailureCode = "USER_CANCELLED_BEFORE_DOWNLOAD"
+        } else if assetStatusBefore != .ready {
             do {
                 try await VisionSeedBoxPOC.downloadAssets(seedBox: seedBox)
                 assetDownloadStatus = "DOWNLOAD_COMPLETED"
             } catch {
                 assetDownloadStatus = "DOWNLOAD_FAILED"
-                assetDownloadFailureCode = String(describing: type(of: error))
+                assetDownloadFailure = VisionErrorDetails(error: error)
+                assetDownloadFailureCode = "\(assetDownloadFailure!.domain):\(assetDownloadFailure!.code)"
+                visionFailures.append(["phase": "asset_download", "error": assetDownloadFailure!.dictionary])
             }
         }
         let assetDownloadEndedAt = RecognitionTimepoint.now
@@ -95,6 +169,11 @@ enum VisionSeedBoxPOCRunner {
         case "NOT_REQUIRED_ALREADY_READY":
             assetDownloadTimingStatus = .skipped
             assetDownloadFailureReason = .assetsAlreadyReady
+        case "ASSET_STATUS_QUERY_TIMEOUT", "ASSET_STATUS_QUERY_CANCELLED":
+            assetDownloadTimingStatus = .skipped
+            assetDownloadFailureReason = assetDownloadStatus == "ASSET_STATUS_QUERY_CANCELLED"
+                ? .userCancelled
+                : .runtimeUnavailable
         case "DOWNLOAD_COMPLETED":
             assetDownloadTimingStatus = .success
             assetDownloadFailureReason = nil
@@ -111,21 +190,118 @@ enum VisionSeedBoxPOCRunner {
             status: assetDownloadTimingStatus,
             failureReason: assetDownloadFailureReason
         )
-        let assetStatusAfterDownloadStartedAt = RecognitionTimepoint.now
-        let assetStatusAfterDownload = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
+        let assetReadyWaitStartedAt = RecognitionTimepoint.now
+        let assetReadyWaitDeadline = assetReadyWaitStartedAt.uptimeSeconds
+            + Double(assetReadyWaitMaxMilliseconds) / 1_000
+        let assetStatusAfterDownloadStartedAt = assetReadyWaitStartedAt
+        let assetStatusAfterDownloadResult: AssetStatusQueryResult
+        let preflightQueryFailed = assetDownloadStatus == "ASSET_STATUS_QUERY_TIMEOUT"
+            || assetDownloadStatus == "ASSET_STATUS_QUERY_CANCELLED"
+        if preflightQueryFailed {
+            assetStatusAfterDownloadResult = .snapshot(
+                assetStatusBeforeSnapshot,
+                completedAtUptimeSeconds: ProcessInfo.processInfo.systemUptime
+            )
+        } else {
+            assetStatusAfterDownloadResult = await queryAssetStatus(
+                seedBox: seedBox,
+                deadlineUptimeSeconds: assetReadyWaitDeadline
+            )
+        }
+        let assetStatusAfterDownloadSnapshot = assetStatusSnapshot(from: assetStatusAfterDownloadResult)
+        if !preflightQueryFailed {
+            assetStatusTimeline.append(assetStatusRecord(
+                phase: "immediately_after_download",
+                snapshot: assetStatusAfterDownloadSnapshot,
+                startedAt: statusTimelineStartedAt
+            ))
+        }
+        if let error = assetStatusAfterDownloadSnapshot.error {
+            visionFailures.append(["phase": "asset_status_after_download", "error": error.dictionary])
+        }
         let assetStatusAfterDownloadEndedAt = RecognitionTimepoint.now
         await RecognitionDiagnostics.record(
             context: context,
             modelVersion: "APPLE_VISION_SEEDBOX_POC_AFTER_ASSET_DOWNLOAD",
             stage: .visionAssetStatus,
             startedAt: assetStatusAfterDownloadStartedAt,
-            endedAt: assetStatusAfterDownloadEndedAt
+            endedAt: assetStatusAfterDownloadEndedAt,
+            status: timingStatus(for: assetStatusAfterDownloadSnapshot),
+            failureReason: timingFailureReason(for: assetStatusAfterDownloadSnapshot)
         )
+
+        var assetStatusAfterWaitSnapshot = assetStatusAfterDownloadSnapshot
+        var readyPoll = 0
+        if assetDownloadStatus != "DOWNLOAD_FAILED",
+           assetStatusAfterWaitSnapshot.queryState == .returned,
+           assetStatusAfterWaitSnapshot.status != .ready {
+            while true {
+                guard !Task.isCancelled else { break }
+                let sleepNanoseconds = min(500_000_000, remainingNanoseconds(until: assetReadyWaitDeadline))
+                guard sleepNanoseconds > 0 else { break }
+                do {
+                    try await Task.sleep(nanoseconds: sleepNanoseconds)
+                } catch {
+                    break
+                }
+                guard ProcessInfo.processInfo.systemUptime < assetReadyWaitDeadline else { break }
+                readyPoll += 1
+                let pollResult = await queryAssetStatus(
+                    seedBox: seedBox,
+                    deadlineUptimeSeconds: assetReadyWaitDeadline
+                )
+                assetStatusAfterWaitSnapshot = assetStatusSnapshot(from: pollResult)
+                assetStatusTimeline.append(assetStatusRecord(
+                    phase: "ready_poll_\(readyPoll)",
+                    snapshot: assetStatusAfterWaitSnapshot,
+                    startedAt: statusTimelineStartedAt
+                ))
+                if let error = assetStatusAfterWaitSnapshot.error {
+                    visionFailures.append(["phase": "asset_status_poll_\(readyPoll)", "error": error.dictionary])
+                }
+                if assetStatusAfterWaitSnapshot.queryState != .returned
+                    || assetStatusAfterWaitSnapshot.status == .ready
+                    || assetStatusAfterWaitSnapshot.status == .error {
+                    break
+                }
+            }
+        }
+        let assetReadyWaitEndedAt = RecognitionTimepoint.now
+        let assetReadyWaitDurationMilliseconds = assetReadyWaitStartedAt.durationMilliseconds(until: assetReadyWaitEndedAt)
+
+        let assetReadyWaitOutcome: String
+        if Task.isCancelled || assetStatusAfterWaitSnapshot.queryState == .cancelled {
+            assetReadyWaitOutcome = "WAIT_CANCELLED"
+        } else if assetStatusAfterWaitSnapshot.queryTimedOut {
+            assetReadyWaitOutcome = "ASSET_STATUS_QUERY_TIMEOUT"
+        } else if assetStatusAfterWaitSnapshot.status == .ready {
+            assetReadyWaitOutcome = assetStatusBefore == .ready ? "ALREADY_READY" : "READY_AFTER_DOWNLOAD_OR_POLL"
+        } else if assetStatusAfterWaitSnapshot.status == .error {
+            assetReadyWaitOutcome = "ASSET_ERROR"
+        } else if Task.isCancelled {
+            assetReadyWaitOutcome = "WAIT_CANCELLED"
+        } else {
+            assetReadyWaitOutcome = "ASSET_NOT_READY_TIMEOUT"
+        }
 
         var modes: [VisionSeedBoxModeEvidence] = []
         for quality in VisionSeedBoxQuality.allCases {
             let modeStartedAt = RecognitionTimepoint.now
+            if Task.isCancelled {
+                await recordSkippedQuality(
+                    context: context,
+                    quality: quality,
+                    reason: .userCancelled,
+                    startedAt: modeStartedAt
+                )
+                modes.append(.cancelled(quality: quality, apiRevision: apiRevision))
+                continue
+            }
             if assetDownloadStatus == "DOWNLOAD_FAILED" {
+                if quality != .fast {
+                    modes.append(.skippedSingleFastPolicy(quality: quality, apiRevision: apiRevision))
+                    continue
+                }
                 await RecognitionDiagnostics.record(
                     context: context,
                     modelVersion: "APPLE_VISION_SEEDBOX_POC_\(quality.rawValue.uppercased())",
@@ -154,6 +330,39 @@ enum VisionSeedBoxPOCRunner {
                 ))
                 continue
             }
+            if assetStatusAfterWaitSnapshot.status != .ready {
+                await RecognitionDiagnostics.record(
+                    context: context,
+                    modelVersion: "APPLE_VISION_SEEDBOX_POC_\(quality.rawValue.uppercased())",
+                    stage: .visionQualityLevel,
+                    startedAt: modeStartedAt,
+                    endedAt: modeStartedAt,
+                    status: .skipped,
+                    failureReason: .runtimeUnavailable
+                )
+                await RecognitionDiagnostics.recordSkipped(
+                    context: context,
+                    modelVersion: "APPLE_VISION_SEEDBOX_POC_\(quality.rawValue.uppercased())",
+                    stage: .visionSegmentation,
+                    reason: .runtimeUnavailable
+                )
+                await RecognitionDiagnostics.recordSkipped(
+                    context: context,
+                    modelVersion: "APPLE_VISION_SEEDBOX_POC_\(quality.rawValue.uppercased())",
+                    stage: .maskOutputReady,
+                    reason: .runtimeUnavailable
+                )
+                modes.append(.assetNotReady(
+                    quality: quality,
+                    apiRevision: apiRevision,
+                    status: assetStatusAfterWaitSnapshot.status.rawValue
+                ))
+                continue
+            }
+            if quality != .fast {
+                modes.append(.skippedSingleFastPolicy(quality: quality, apiRevision: apiRevision))
+                continue
+            }
             await RecognitionDiagnostics.record(
                 context: context,
                 modelVersion: "APPLE_VISION_SEEDBOX_POC_\(quality.rawValue.uppercased())",
@@ -169,13 +378,29 @@ enum VisionSeedBoxPOCRunner {
             let requestStartedAt = RecognitionTimepoint.now
             let pocResult: VisionSeedBoxPOCResult?
             do {
+                try Task.checkCancellation()
                 pocResult = try await VisionSeedBoxPOC.segment(
                     image: cgImage,
                     detectorBoxTopLeft: topLeftBox,
                     quality: quality
                 )
             } catch {
+                if Task.isCancelled {
+                    await recordSkippedQuality(
+                        context: context,
+                        quality: quality,
+                        reason: .userCancelled,
+                        startedAt: modeStartedAt
+                    )
+                    modes.append(.cancelled(quality: quality, apiRevision: apiRevision))
+                    break
+                }
                 let requestEndedAt = RecognitionTimepoint.now
+                let errorDetails = VisionErrorDetails(error: error)
+                visionFailures.append([
+                    "phase": "seedbox_\(quality.rawValue)",
+                    "error": errorDetails.dictionary,
+                ])
                 await RecognitionDiagnostics.record(
                     context: context,
                     modelVersion: "APPLE_VISION_SEEDBOX_POC_\(quality.rawValue.uppercased())",
@@ -189,7 +414,7 @@ enum VisionSeedBoxPOCRunner {
                     quality: quality,
                     apiRevision: apiRevision,
                     duration: requestStartedAt.durationMilliseconds(until: requestEndedAt),
-                    failureCode: String(describing: type(of: error))
+                    failureCode: "\(errorDetails.domain):\(errorDetails.code)"
                 ))
                 await RecognitionDiagnostics.recordMemory(
                     context: context,
@@ -198,6 +423,16 @@ enum VisionSeedBoxPOCRunner {
                 continue
             }
 
+            guard !Task.isCancelled else {
+                await recordSkippedQuality(
+                    context: context,
+                    quality: quality,
+                    reason: .userCancelled,
+                    startedAt: modeStartedAt
+                )
+                modes.append(.cancelled(quality: quality, apiRevision: apiRevision))
+                break
+            }
             let requestEndedAt = RecognitionTimepoint.now
             await RecognitionDiagnostics.record(
                 context: context,
@@ -235,15 +470,37 @@ enum VisionSeedBoxPOCRunner {
                 startedAt: requestStartedAt,
                 endedAt: requestEndedAt
             )
+            guard !Task.isCancelled else {
+                removeMaskArtifacts(prefix: quality.rawValue, in: directory)
+                await recordSkippedQuality(
+                    context: context,
+                    quality: quality,
+                    reason: .userCancelled,
+                    startedAt: modeStartedAt
+                )
+                modes.append(.cancelled(quality: quality, apiRevision: apiRevision))
+                break
+            }
             let restoreStartedAt = RecognitionTimepoint.now
             do {
                 let artifact = try writeMaskArtifacts(
                     from: maskPixelBuffer,
                     originalImage: cgImage,
                     detectorBox: detection.box,
-                    quality: quality,
+                    artifactPrefix: quality.rawValue,
                     directory: directory
                 )
+                guard !Task.isCancelled else {
+                    removeMaskArtifacts(prefix: quality.rawValue, in: directory)
+                    await recordSkippedQuality(
+                        context: context,
+                        quality: quality,
+                        reason: .userCancelled,
+                        startedAt: modeStartedAt
+                    )
+                    modes.append(.cancelled(quality: quality, apiRevision: apiRevision))
+                    break
+                }
                 let restoreEndedAt = RecognitionTimepoint.now
                 await RecognitionDiagnostics.record(
                     context: context,
@@ -271,6 +528,7 @@ enum VisionSeedBoxPOCRunner {
                         restoredWidth: artifact.restoredWidth,
                         restoredHeight: artifact.restoredHeight,
                         pixelFormat: artifact.pixelFormat,
+                        foregroundPixelCount: artifact.foregroundPixelCount,
                         foregroundAreaRatio: artifact.foregroundAreaRatio,
                         foregroundWithinDetectorBoxShare: artifact.foregroundWithinBoxShare,
                         detectorBoxForegroundCoverage: artifact.boxForegroundCoverage,
@@ -282,6 +540,18 @@ enum VisionSeedBoxPOCRunner {
                     )
                 )
             } catch {
+                if Task.isCancelled {
+                    removeMaskArtifacts(prefix: quality.rawValue, in: directory)
+                    await recordSkippedQuality(
+                        context: context,
+                        quality: quality,
+                        reason: .userCancelled,
+                        startedAt: modeStartedAt
+                    )
+                    modes.append(.cancelled(quality: quality, apiRevision: apiRevision))
+                    break
+                }
+                removeMaskArtifacts(prefix: quality.rawValue, in: directory)
                 let restoreEndedAt = RecognitionTimepoint.now
                 await RecognitionDiagnostics.record(
                     context: context,
@@ -310,17 +580,7 @@ enum VisionSeedBoxPOCRunner {
             )
         }
 
-        let assetStatusAfterStartedAt = RecognitionTimepoint.now
-        let assetStatusAfterValue = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
-        let assetStatusAfterEndedAt = RecognitionTimepoint.now
-        await RecognitionDiagnostics.record(
-            context: context,
-            modelVersion: "APPLE_VISION_SEEDBOX_POC_AFTER_MODES",
-            stage: .visionAssetStatus,
-            startedAt: assetStatusAfterStartedAt,
-            endedAt: assetStatusAfterEndedAt
-        )
-        await RecognitionDiagnostics.recordMemory(context: context, phase: "vision_asset_status_after_modes")
+        let foregroundInstanceMask = Self.notRunForegroundInstanceEvidence
 
         let report = attemptReport(
             context: context,
@@ -329,8 +589,14 @@ enum VisionSeedBoxPOCRunner {
             assetDownloadStatus: assetDownloadStatus,
             assetDownloadDurationMilliseconds: assetDownloadDuration,
             assetDownloadFailureCode: assetDownloadFailureCode,
-            assetStatusAfterDownload: assetStatusAfterDownload.rawValue,
-            assetStatusAfter: assetStatusAfterValue.rawValue,
+            assetStatusAfterDownload: assetStatusAfterDownloadSnapshot.status.rawValue,
+            assetStatusAfterWait: assetStatusAfterWaitSnapshot.status.rawValue,
+            assetReadyWaitOutcome: assetReadyWaitOutcome,
+            assetStatusAfter: assetStatusAfterWaitSnapshot.status.rawValue,
+            assetReadyWaitDurationMilliseconds: assetReadyWaitDurationMilliseconds,
+            assetStatusTimeline: assetStatusTimeline,
+            visionFailures: visionFailures,
+            foregroundInstanceMask: foregroundInstanceMask,
             apiRevision: apiRevision,
             inputImageWidth: canonicalImage.width,
             inputImageHeight: canonicalImage.height,
@@ -338,7 +604,7 @@ enum VisionSeedBoxPOCRunner {
         )
         write(report: report, to: directory)
         let modeSummary = modes.map { "\($0.qualityLevel)=\($0.status)" }.joined(separator: ",")
-        return "asset=\(assetStatusBefore.rawValue)/\(assetDownloadStatus)/\(assetStatusAfterDownload.rawValue)->\(assetStatusAfterValue.rawValue); \(modeSummary)"
+        return "asset=\(assetStatusBefore.rawValue)/\(assetDownloadStatus)/\(assetStatusAfterDownloadSnapshot.status.rawValue)/wait=\(assetStatusAfterWaitSnapshot.status.rawValue); \(modeSummary)"
     }
 
     private static func recordSkippedVisionStages(
@@ -353,6 +619,214 @@ enum VisionSeedBoxPOCRunner {
                 reason: reason
             )
         }
+    }
+
+    private static func assetStatusRecord(
+        phase: String,
+        snapshot: VisionSeedBoxPOC.AssetStatusSnapshot,
+        startedAt: RecognitionTimepoint,
+        queryStarted: Bool? = nil
+    ) -> [String: Any] {
+        let didStartQuery = queryStarted ?? snapshot.queryStarted
+        return [
+            "phase": phase,
+            "status": snapshot.status.rawValue,
+            "query_outcome": snapshot.queryState.rawValue,
+            "query_started": didStartQuery,
+            "query_duration_ms": didStartQuery
+                ? snapshot.queryDurationMilliseconds as Any? ?? NSNull()
+                : NSNull(),
+            "elapsed_ms": startedAt.durationMilliseconds(until: .now),
+            "error": snapshot.error?.dictionary as Any? ?? NSNull(),
+        ]
+    }
+
+    private static func timingStatus(
+        for snapshot: VisionSeedBoxPOC.AssetStatusSnapshot
+    ) -> RecognitionTimingStatus {
+        switch snapshot.queryState {
+        case .returned:
+            .success
+        case .timedOut:
+            .failure
+        case .cancelled:
+            .cancelled
+        }
+    }
+
+    private static func timingFailureReason(
+        for snapshot: VisionSeedBoxPOC.AssetStatusSnapshot
+    ) -> RecognitionFailureReason? {
+        switch snapshot.queryState {
+        case .returned:
+            nil
+        case .timedOut:
+            .runtimeUnavailable
+        case .cancelled:
+            .userCancelled
+        }
+    }
+
+    private static func remainingNanoseconds(until deadline: TimeInterval) -> UInt64 {
+        UInt64(max(0, deadline - ProcessInfo.processInfo.systemUptime) * 1_000_000_000)
+    }
+
+    private static func queryAssetStatus(
+        seedBox: NormalizedRect,
+        deadlineUptimeSeconds: TimeInterval
+    ) async -> AssetStatusQueryResult {
+        guard !Task.isCancelled else { return .cancelled(durationMilliseconds: 0, queryStarted: false) }
+
+        let gate = VisionAssetStatusQueryGate.shared
+        guard await gate.begin() else {
+            return .timedOut(durationMilliseconds: 0, queryStarted: false)
+        }
+        guard !Task.isCancelled else {
+            await gate.finish()
+            return .cancelled(durationMilliseconds: 0, queryStarted: false)
+        }
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        let queryDeadline = min(
+            deadlineUptimeSeconds,
+            startedAt + Double(assetStatusQueryMaxMilliseconds) / 1_000
+        )
+        let timeoutNanoseconds = UInt64(max(0, queryDeadline - startedAt) * 1_000_000_000)
+        guard timeoutNanoseconds > 0 else {
+            await gate.finish()
+            return .timedOut(durationMilliseconds: 0, queryStarted: false)
+        }
+
+        let (stream, continuation) = AsyncStream<AssetStatusQueryResult>.makeStream(
+            bufferingPolicy: .bufferingNewest(2)
+        )
+        let statusTask = Task.detached(priority: .utility) {
+            let snapshot = await VisionSeedBoxPOC.assetStatus(seedBox: seedBox)
+            let completedAt = ProcessInfo.processInfo.systemUptime
+            await gate.finish()
+            _ = continuation.yield(.snapshot(snapshot, completedAtUptimeSeconds: completedAt))
+        }
+        let timeoutTask = Task.detached(priority: .utility) {
+            do {
+                try await Task.sleep(nanoseconds: timeoutNanoseconds)
+            } catch {
+                return
+            }
+            _ = continuation.yield(.timedOut(
+                durationMilliseconds: elapsedMilliseconds(since: startedAt),
+                queryStarted: true
+            ))
+        }
+        let outcomeTask = Task {
+            var iterator = stream.makeAsyncIterator()
+            return await iterator.next() ?? .cancelled(durationMilliseconds: 0, queryStarted: false)
+        }
+        let outcome = await withTaskCancellationHandler {
+            await outcomeTask.value
+        } onCancel: {
+            _ = continuation.yield(.cancelled(
+                durationMilliseconds: elapsedMilliseconds(since: startedAt),
+                queryStarted: true
+            ))
+            statusTask.cancel()
+            timeoutTask.cancel()
+            outcomeTask.cancel()
+        }
+        statusTask.cancel()
+        timeoutTask.cancel()
+        outcomeTask.cancel()
+        continuation.finish()
+        if Task.isCancelled {
+            return .cancelled(durationMilliseconds: elapsedMilliseconds(since: startedAt), queryStarted: true)
+        }
+        switch outcome {
+        case .snapshot(let snapshot, completedAtUptimeSeconds: let completedAt):
+            let duration = max(0, completedAt - startedAt) * 1_000
+            guard completedAt < queryDeadline else {
+                return .timedOut(durationMilliseconds: duration, queryStarted: true)
+            }
+            let completedSnapshot = VisionSeedBoxPOC.AssetStatusSnapshot(
+                status: snapshot.status,
+                error: snapshot.error,
+                queryState: .returned,
+                queryDurationMilliseconds: duration,
+                queryStarted: true
+            )
+            return .snapshot(completedSnapshot, completedAtUptimeSeconds: completedAt)
+        case .timedOut(durationMilliseconds: _, queryStarted: let queryStarted):
+            return .timedOut(durationMilliseconds: elapsedMilliseconds(since: startedAt), queryStarted: queryStarted)
+        case .cancelled(durationMilliseconds: _, queryStarted: let queryStarted):
+            return .cancelled(durationMilliseconds: elapsedMilliseconds(since: startedAt), queryStarted: queryStarted)
+        }
+    }
+
+    private static func assetStatusSnapshot(from result: AssetStatusQueryResult) -> VisionSeedBoxPOC.AssetStatusSnapshot {
+        switch result {
+        case .snapshot(let snapshot, _):
+            return snapshot
+        case .timedOut(durationMilliseconds: let duration, queryStarted: let queryStarted):
+            let error = NSError(
+                domain: "Yujian.VisionAssetStatusQuery",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Vision asset status query exceeded its monotonic deadline or an earlier query is still unresolved."]
+            )
+            return VisionSeedBoxPOC.AssetStatusSnapshot(
+                status: .unknown,
+                error: VisionErrorDetails(error: error),
+                queryState: .timedOut,
+                queryDurationMilliseconds: duration,
+                queryStarted: queryStarted
+            )
+        case .cancelled(durationMilliseconds: let duration, queryStarted: let queryStarted):
+            return VisionSeedBoxPOC.AssetStatusSnapshot(
+                status: .unknown,
+                error: nil,
+                queryState: .cancelled,
+                queryDurationMilliseconds: duration,
+                queryStarted: queryStarted
+            )
+        }
+    }
+
+    private static func elapsedMilliseconds(since startedAt: TimeInterval) -> Double {
+        max(0, ProcessInfo.processInfo.systemUptime - startedAt) * 1_000
+    }
+
+    private static func recordSkippedQuality(
+        context: RecognitionTimingContext,
+        quality: VisionSeedBoxQuality,
+        reason: RecognitionFailureReason,
+        startedAt: RecognitionTimepoint
+    ) async {
+        let modelVersion = "APPLE_VISION_SEEDBOX_POC_\(quality.rawValue.uppercased())"
+        await RecognitionDiagnostics.record(
+            context: context,
+            modelVersion: modelVersion,
+            stage: .visionQualityLevel,
+            startedAt: startedAt,
+            endedAt: startedAt,
+            status: .skipped,
+            failureReason: reason
+        )
+        await RecognitionDiagnostics.recordSkipped(context: context, modelVersion: modelVersion, stage: .visionSegmentation, reason: reason)
+        await RecognitionDiagnostics.recordSkipped(context: context, modelVersion: modelVersion, stage: .maskOutputReady, reason: reason)
+    }
+
+    private static func removeMaskArtifacts(prefix: String, in directory: URL) {
+        for name in ["raw-mask-\(prefix).png", "restored-mask-\(prefix).png", "overlay-\(prefix).png"] {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+    }
+
+    private static func hardwareModel() -> String {
+        var size = 0
+        guard sysctlbyname("hw.machine", nil, &size, nil, 0) == 0, size > 0 else {
+            return "UNKNOWN"
+        }
+        var machine = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("hw.machine", &machine, &size, nil, 0) == 0 else {
+            return "UNKNOWN"
+        }
+        return String(cString: machine)
     }
 
     private static func makeCGImage(from image: CanonicalRGBImage) throws -> CGImage {
@@ -382,9 +856,10 @@ enum VisionSeedBoxPOCRunner {
         maskPixelBuffer: CVPixelBuffer,
         originalImage: CGImage,
         detectorBox: NormalizedFishBox,
-        quality: VisionSeedBoxQuality,
+        artifactPrefix: String,
         directory: URL
     ) throws -> VisionSeedBoxMaskArtifact {
+        try Task.checkCancellation()
         let rawMaskImage = CIImage(cvPixelBuffer: maskPixelBuffer)
         let rawWidth = CVPixelBufferGetWidth(maskPixelBuffer)
         let rawHeight = CVPixelBufferGetHeight(maskPixelBuffer)
@@ -415,29 +890,36 @@ enum VisionSeedBoxPOCRunner {
         else {
             throw VisionSeedBoxPOCImageError.unableToRenderMask
         }
+        try Task.checkCancellation()
 
-        let prefix = quality.rawValue
-        let rawName = "raw-mask-\(prefix).png"
-        let restoredName = "restored-mask-\(prefix).png"
-        let overlayName = "overlay-\(prefix).png"
-        try writePNG(rawCGImage, to: directory.appendingPathComponent(rawName))
-        try writePNG(restoredCGImage, to: directory.appendingPathComponent(restoredName))
-        try writePNG(overlayCGImage, to: directory.appendingPathComponent(overlayName))
-
+        let rawName = "raw-mask-\(artifactPrefix).png"
+        let restoredName = "restored-mask-\(artifactPrefix).png"
+        let overlayName = "overlay-\(artifactPrefix).png"
         let stats = maskStatistics(
             restoredCGImage,
             detectorBox: detectorBox
         )
+        guard let stats else { throw VisionSeedBoxPOCImageError.unableToRenderMask }
+        guard stats.foregroundPixelCount > 0 else { throw VisionSeedBoxPOCImageError.emptyForegroundMask }
+
+        try Task.checkCancellation()
+        try writePNG(rawCGImage, to: directory.appendingPathComponent(rawName))
+        try Task.checkCancellation()
+        try writePNG(restoredCGImage, to: directory.appendingPathComponent(restoredName))
+        try Task.checkCancellation()
+        try writePNG(overlayCGImage, to: directory.appendingPathComponent(overlayName))
+        try Task.checkCancellation()
         return VisionSeedBoxMaskArtifact(
             rawWidth: rawWidth,
             rawHeight: rawHeight,
             restoredWidth: originalImage.width,
             restoredHeight: originalImage.height,
             pixelFormat: String(format: "0x%08x", CVPixelBufferGetPixelFormatType(maskPixelBuffer)),
-            foregroundAreaRatio: stats?.foregroundAreaRatio,
-            foregroundWithinBoxShare: stats?.foregroundWithinBoxShare,
-            boxForegroundCoverage: stats?.boxForegroundCoverage,
-            outsideBoxForegroundRatio: stats?.outsideBoxForegroundRatio,
+            foregroundPixelCount: stats.foregroundPixelCount,
+            foregroundAreaRatio: stats.foregroundAreaRatio,
+            foregroundWithinBoxShare: stats.foregroundWithinBoxShare,
+            boxForegroundCoverage: stats.boxForegroundCoverage,
+            outsideBoxForegroundRatio: stats.outsideBoxForegroundRatio,
             rawMaskFile: rawName,
             restoredMaskFile: restoredName,
             overlayFile: overlayName
@@ -448,7 +930,7 @@ enum VisionSeedBoxPOCRunner {
         from readOnlyPixelBuffer: CVReadOnlyPixelBuffer,
         originalImage: CGImage,
         detectorBox: NormalizedFishBox,
-        quality: VisionSeedBoxQuality,
+        artifactPrefix: String,
         directory: URL
     ) throws -> VisionSeedBoxMaskArtifact {
         try readOnlyPixelBuffer.withUnsafeBuffer { pixelBuffer in
@@ -456,7 +938,7 @@ enum VisionSeedBoxPOCRunner {
                 maskPixelBuffer: pixelBuffer,
                 originalImage: originalImage,
                 detectorBox: detectorBox,
-                quality: quality,
+                artifactPrefix: artifactPrefix,
                 directory: directory
             )
         }
@@ -516,6 +998,7 @@ enum VisionSeedBoxPOCRunner {
         }
         let totalForeground = max(foreground, 1)
         return VisionSeedBoxMaskStatistics(
+            foregroundPixelCount: foreground,
             foregroundAreaRatio: Double(foreground) / Double(width * height),
             foregroundWithinBoxShare: Double(inBoxForeground) / Double(totalForeground),
             boxForegroundCoverage: Double(inBoxForeground) / Double(boxArea),
@@ -533,6 +1016,25 @@ enum VisionSeedBoxPOCRunner {
         }
     }
 
+    private static var notRunForegroundInstanceEvidence: [String: Any] {
+        [
+            "provider_id": "VNGenerateForegroundInstanceMaskRequest",
+            "api_revision": VNGenerateForegroundInstanceMaskRequestRevision1,
+            "quality_level": "VISION_DEFAULT",
+            "status": "NOT_RUN_INDEPENDENT_PROVIDER",
+            "instance_count": 0,
+            "request_started": false,
+            "selected_instance_index": NSNull(),
+            "detector_bbox_overlap_iou": NSNull(),
+            "request_duration_ms": NSNull(),
+            "artifact_duration_ms": NSNull(),
+            "total_duration_ms": NSNull(),
+            "orientation": "NOT_RUN",
+            "production_mask_admitted": false,
+            "failure": NSNull()
+        ]
+    }
+
     private static func attemptReport(
         context: RecognitionTimingContext,
         result: NativeRecognitionResult,
@@ -541,12 +1043,19 @@ enum VisionSeedBoxPOCRunner {
         assetDownloadDurationMilliseconds: Double? = nil,
         assetDownloadFailureCode: String? = nil,
         assetStatusAfterDownload: String = "NOT_CHECKED",
+        assetStatusAfterWait: String = "NOT_CHECKED",
+        assetReadyWaitOutcome: String = "NOT_RUN",
         assetStatusAfter: String? = nil,
+        assetReadyWaitDurationMilliseconds: Double = 0,
+        assetStatusTimeline: [[String: Any]] = [],
+        visionFailures: [[String: Any]] = [],
+        foregroundInstanceMask: [String: Any] = [:],
         apiRevision: String? = nil,
         inputImageWidth: Int?,
         inputImageHeight: Int?,
         modes: [VisionSeedBoxModeEvidence]
     ) -> [String: Any] {
+        let foregroundRequestCount = foregroundInstanceMask["request_started"] as? Bool == true ? 1 : 0
         let box = result.assessment.primary?.box.normalized
         let visionBox = box.map {
             VisionSeedBoxPOC.visionSeedBox(fromTopLeft: CGRect(
@@ -562,14 +1071,26 @@ enum VisionSeedBoxPOCRunner {
         let runtimeKind = "DEVICE"
         #endif
         let reportStatus: String
-        if modes.contains(where: { $0.status.hasPrefix("MASK_OUTPUT") }) {
+        if foregroundInstanceMask["status"] as? String == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY" {
+            reportStatus = "FOREGROUND_INSTANCE_MASK_RETURNED"
+        } else if modes.contains(where: { $0.status == "MASK_OUTPUT_READY_DIAGNOSTIC_ONLY" }) {
             reportStatus = "SEEDBOX_RUNTIME_MASKS_RETURNED"
+        } else if assetReadyWaitOutcome == "WAIT_CANCELLED"
+            || assetStatusTimeline.contains(where: { $0["query_outcome"] as? String == "CANCELLED" })
+            || foregroundInstanceMask["status"] as? String == "CANCELLED" {
+            reportStatus = "SEEDBOX_CANCELLED"
         } else if assetDownloadStatus == "DOWNLOAD_FAILED" {
             reportStatus = "SEEDBOX_ASSET_DOWNLOAD_FAILED"
         } else if modes.isEmpty {
             reportStatus = "SEEDBOX_RUNTIME_NOT_RUN"
+        } else if assetStatusAfterWait != "ready" && modes.contains(where: {
+            $0.status != "ASSET_DOWNLOAD_FAILED" && !$0.status.hasPrefix("SKIPPED_")
+        }) {
+            reportStatus = "SEEDBOX_ASSET_NOT_READY_ONE_PROBE_FAILED"
+        } else if assetStatusAfterWait != "ready" {
+            reportStatus = "SEEDBOX_ASSET_NOT_READY"
         } else {
-            reportStatus = "THREE_QUALITY_REQUESTS_RAN_NO_MASK_CONFIRMED"
+            reportStatus = "FAST_REQUEST_RAN_NO_MASK_CONFIRMED"
         }
         return [
             "schema_version": 1,
@@ -581,7 +1102,8 @@ enum VisionSeedBoxPOCRunner {
             "source_sha": context.sourceSHA as Any? ?? NSNull(),
             "runtime": [
                 "kind": runtimeKind,
-                "operating_system": ProcessInfo.processInfo.operatingSystemVersionString
+                "operating_system": ProcessInfo.processInfo.operatingSystemVersionString,
+                "hardware_model": hardwareModel()
             ],
             "detector_model_id": result.detectorModelVersion,
             "detector_model_sha256": result.detectorModelSHA256,
@@ -598,8 +1120,27 @@ enum VisionSeedBoxPOCRunner {
             "vision_asset_download_duration_ms": assetDownloadDurationMilliseconds as Any? ?? NSNull(),
             "vision_asset_download_failure_code": assetDownloadFailureCode as Any? ?? NSNull(),
             "vision_asset_status_after_download": assetStatusAfterDownload,
+            "vision_asset_status_after_ready_wait": assetStatusAfterWait,
+            "vision_asset_ready_wait_outcome": assetReadyWaitOutcome,
             "vision_asset_status_after": assetStatusAfter as Any? ?? NSNull(),
+            "vision_asset_ready_wait_duration_ms": assetReadyWaitDurationMilliseconds,
+            "vision_asset_ready_wait_max_ms": assetReadyWaitMaxMilliseconds,
+            "vision_asset_status_query_max_ms": assetStatusQueryMaxMilliseconds,
+            "vision_asset_ready_wait_clock": "ProcessInfo.systemUptime",
+            "vision_asset_status_queries_allow_overlap": false,
+            "seedbox_quality_policy": "ONE_FAST_REQUEST",
+            "foreground_instance_request_count": foregroundRequestCount,
+            "foreground_instance_request_max_ms": foregroundInstanceRequestMaxMilliseconds,
+            "vision_asset_status_timeline": assetStatusTimeline,
+            "vision_failures": visionFailures,
             "vision_api_revision": apiRevision as Any? ?? NSNull(),
+            "input_image_format": [
+                "pixel_format": "RGB8",
+                "orientation": "up_after_exif_normalization",
+                "width": inputImageWidth as Any? ?? NSNull(),
+                "height": inputImageHeight as Any? ?? NSNull()
+            ],
+            "foreground_instance_mask": foregroundInstanceMask,
             "quality_modes_count": modes.count,
             "foreground_threshold_uint8": 128,
             "first_request_includes_possible_asset_download": false,
@@ -618,12 +1159,36 @@ enum VisionSeedBoxPOCRunner {
     }
 }
 
+@available(iOS 27.0, *)
+private enum AssetStatusQueryResult: Sendable {
+    case snapshot(VisionSeedBoxPOC.AssetStatusSnapshot, completedAtUptimeSeconds: TimeInterval)
+    case timedOut(durationMilliseconds: Double, queryStarted: Bool)
+    case cancelled(durationMilliseconds: Double, queryStarted: Bool)
+}
+
+private actor VisionAssetStatusQueryGate {
+    static let shared = VisionAssetStatusQueryGate()
+
+    private var hasUnresolvedQuery = false
+
+    func begin() -> Bool {
+        guard !hasUnresolvedQuery else { return false }
+        hasUnresolvedQuery = true
+        return true
+    }
+
+    func finish() {
+        hasUnresolvedQuery = false
+    }
+}
+
 private struct VisionSeedBoxMaskArtifact: Sendable {
     let rawWidth: Int
     let rawHeight: Int
     let restoredWidth: Int
     let restoredHeight: Int
     let pixelFormat: String
+    let foregroundPixelCount: Int
     let foregroundAreaRatio: Double?
     let foregroundWithinBoxShare: Double?
     let boxForegroundCoverage: Double?
@@ -634,6 +1199,7 @@ private struct VisionSeedBoxMaskArtifact: Sendable {
 }
 
 private struct VisionSeedBoxMaskStatistics {
+    let foregroundPixelCount: Int
     let foregroundAreaRatio: Double
     let foregroundWithinBoxShare: Double
     let boxForegroundCoverage: Double
@@ -651,6 +1217,7 @@ private struct VisionSeedBoxModeEvidence {
     let restoredWidth: Int?
     let restoredHeight: Int?
     let pixelFormat: String?
+    let foregroundPixelCount: Int?
     let foregroundAreaRatio: Double?
     let foregroundWithinDetectorBoxShare: Double?
     let detectorBoxForegroundCoverage: Double?
@@ -671,6 +1238,7 @@ private struct VisionSeedBoxModeEvidence {
             restoredWidth: nil,
             restoredHeight: nil,
             pixelFormat: nil,
+            foregroundPixelCount: nil,
             foregroundAreaRatio: nil,
             foregroundWithinDetectorBoxShare: nil,
             detectorBoxForegroundCoverage: nil,
@@ -697,6 +1265,7 @@ private struct VisionSeedBoxModeEvidence {
             restoredWidth: nil,
             restoredHeight: nil,
             pixelFormat: nil,
+            foregroundPixelCount: nil,
             foregroundAreaRatio: nil,
             foregroundWithinDetectorBoxShare: nil,
             detectorBoxForegroundCoverage: nil,
@@ -705,6 +1274,79 @@ private struct VisionSeedBoxModeEvidence {
             restoredMaskFile: nil,
             overlayFile: nil,
             failureCode: failureCode
+        )
+    }
+
+    static func assetNotReady(
+        quality: VisionSeedBoxQuality,
+        apiRevision: String,
+        status: String
+    ) -> Self {
+        Self(
+            qualityLevel: quality.rawValue,
+            status: "SKIPPED_ASSET_NOT_READY",
+            apiRevision: apiRevision,
+            durationMilliseconds: 0,
+            maskWidth: nil,
+            maskHeight: nil,
+            restoredWidth: nil,
+            restoredHeight: nil,
+            pixelFormat: nil,
+            foregroundPixelCount: nil,
+            foregroundAreaRatio: nil,
+            foregroundWithinDetectorBoxShare: nil,
+            detectorBoxForegroundCoverage: nil,
+            outsideBoxForegroundRatio: nil,
+            rawMaskFile: nil,
+            restoredMaskFile: nil,
+            overlayFile: nil,
+            failureCode: "ASSET_STATUS_\(status.uppercased())"
+        )
+    }
+
+    static func skippedSingleFastPolicy(quality: VisionSeedBoxQuality, apiRevision: String) -> Self {
+        Self(
+            qualityLevel: quality.rawValue,
+            status: "SKIPPED_SINGLE_FAST_POLICY",
+            apiRevision: apiRevision,
+            durationMilliseconds: 0,
+            maskWidth: nil,
+            maskHeight: nil,
+            restoredWidth: nil,
+            restoredHeight: nil,
+            pixelFormat: nil,
+            foregroundPixelCount: nil,
+            foregroundAreaRatio: nil,
+            foregroundWithinDetectorBoxShare: nil,
+            detectorBoxForegroundCoverage: nil,
+            outsideBoxForegroundRatio: nil,
+            rawMaskFile: nil,
+            restoredMaskFile: nil,
+            overlayFile: nil,
+            failureCode: "SINGLE_FAST_REQUEST_POLICY"
+        )
+    }
+
+    static func cancelled(quality: VisionSeedBoxQuality, apiRevision: String) -> Self {
+        Self(
+            qualityLevel: quality.rawValue,
+            status: "SKIPPED_CANCELLED",
+            apiRevision: apiRevision,
+            durationMilliseconds: 0,
+            maskWidth: nil,
+            maskHeight: nil,
+            restoredWidth: nil,
+            restoredHeight: nil,
+            pixelFormat: nil,
+            foregroundPixelCount: nil,
+            foregroundAreaRatio: nil,
+            foregroundWithinDetectorBoxShare: nil,
+            detectorBoxForegroundCoverage: nil,
+            outsideBoxForegroundRatio: nil,
+            rawMaskFile: nil,
+            restoredMaskFile: nil,
+            overlayFile: nil,
+            failureCode: "USER_CANCELLED"
         )
     }
 
@@ -720,6 +1362,7 @@ private struct VisionSeedBoxModeEvidence {
             restoredWidth: evidence.restoredWidth,
             restoredHeight: evidence.restoredHeight,
             pixelFormat: evidence.pixelFormat,
+            foregroundPixelCount: evidence.foregroundPixelCount,
             foregroundAreaRatio: evidence.foregroundAreaRatio,
             foregroundWithinDetectorBoxShare: evidence.foregroundWithinDetectorBoxShare,
             detectorBoxForegroundCoverage: evidence.detectorBoxForegroundCoverage,
@@ -750,6 +1393,7 @@ private struct VisionSeedBoxModeEvidence {
             restoredWidth: nil,
             restoredHeight: nil,
             pixelFormat: pixelFormat,
+            foregroundPixelCount: nil,
             foregroundAreaRatio: nil,
             foregroundWithinDetectorBoxShare: nil,
             detectorBoxForegroundCoverage: nil,
@@ -772,6 +1416,7 @@ private struct VisionSeedBoxModeEvidence {
             "restored_width": restoredWidth as Any? ?? NSNull(),
             "restored_height": restoredHeight as Any? ?? NSNull(),
             "pixel_format": pixelFormat as Any? ?? NSNull(),
+            "foreground_pixel_count": foregroundPixelCount as Any? ?? NSNull(),
             "foreground_area_ratio": foregroundAreaRatio as Any? ?? NSNull(),
             "foreground_within_detector_box_share": foregroundWithinDetectorBoxShare as Any? ?? NSNull(),
             "detector_box_foreground_coverage": detectorBoxForegroundCoverage as Any? ?? NSNull(),
@@ -788,6 +1433,7 @@ private enum VisionSeedBoxPOCImageError: Error {
     case unableToCreateCGImage
     case invalidMaskDimensions
     case unableToRenderMask
+    case emptyForegroundMask
     case unableToWritePNG
 }
 #endif

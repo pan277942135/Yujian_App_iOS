@@ -1,5 +1,8 @@
 # Xcode
 DerivedData/
+Native/libjpeg-turbo.xcframework/
+Native/include/
+Native/.yujian-libjpeg-turbo-ios-build.json
 YujianApp.xcodeproj/
 *.xcuserstate
 xcuserdata/

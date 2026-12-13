@@ -40,7 +40,7 @@ jobs:
       - name: Validate Python scripts
         run: |
           bash -n scripts/*.sh
-          python3 -m py_compile scripts/validate_model_contracts.py scripts/validate_recognition_evidence.py scripts/validate_vision_seedbox_poc.py scripts/compare_model_reference.py scripts/run_python_model_reference.py scripts/onnxruntime_cache.py scripts/onnxruntime_cache_key.py scripts/materialize_podfile_lock.py scripts/validate_materialized_podfile_lock.py scripts/adjust_pods_deployment_target.py scripts/tests/test_onnxruntime_cache_key.py scripts/tests/test_validate_materialized_podfile_lock.py scripts/tests/test_adjust_pods_deployment_target.py
+          python3 -m py_compile scripts/validate_model_contracts.py scripts/validate_recognition_evidence.py scripts/validate_vision_seedbox_poc.py scripts/compare_model_reference.py scripts/run_preprocessing_experiments.py scripts/run_python_model_reference.py scripts/onnxruntime_cache.py scripts/onnxruntime_cache_key.py scripts/libjpeg_turbo_cache_identity.py scripts/materialize_podfile_lock.py scripts/validate_materialized_podfile_lock.py scripts/adjust_pods_deployment_target.py scripts/tests/test_preprocessing_experiments.py scripts/tests/test_onnxruntime_cache_key.py scripts/tests/test_validate_vision_seedbox_poc.py scripts/tests/test_validate_materialized_podfile_lock.py scripts/tests/test_adjust_pods_deployment_target.py
           python3 -m unittest discover -s scripts/tests -v
 
   l1-simulator:
@@ -51,12 +51,93 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
         run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+      - name: Compute pinned JPEG decoder cache identity
+        id: jpeg-key
+        run: |
+          mkdir -p artifacts
+          python3 scripts/libjpeg_turbo_cache_identity.py > artifacts/libjpeg-turbo-ios-build-identity.json
+          fingerprint="$(python3 -c 'import json; print(json.load(open("artifacts/libjpeg-turbo-ios-build-identity.json"))["fingerprint"])')"
+          echo "key=ios-libjpeg-turbo-${{ runner.os }}-${{ runner.arch }}-$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore validated pinned JPEG decoder XCFramework
+        id: jpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            Native/libjpeg-turbo.xcframework
+            Native/include
+            Native/.yujian-libjpeg-turbo-ios-build.json
+          key: ${{ steps.jpeg-key.outputs.key }}
+      - name: Record JPEG decoder cache status
+        env:
+          CACHE_KEY: ${{ steps.jpeg-key.outputs.key }}
+          CACHE_HIT: ${{ steps.jpeg-cache.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.jpeg-cache.outputs.cache-matched-key }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = {
+              "key": os.environ["CACHE_KEY"],
+              "exact_cache_hit": os.environ.get("CACHE_HIT") == "true",
+              "matched_key": os.environ.get("CACHE_MATCHED_KEY") or None,
+              "integrity_gate": "pinned source, build script, Xcode/SDK versions, and XCFramework architectures",
+          }
+          Path("artifacts/libjpeg-turbo-cache-status.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+      - name: Set up cached preprocessing experiment runtimes
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-preprocessing-experiments.txt
+      - name: Install pinned preprocessing experiment runtimes
+        run: python -m pip install --disable-pip-version-check -r requirements-preprocessing-experiments.txt
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
+      - name: Compute CocoaPods download cache identity
+        id: cocoapods-key
+        run: |
+          set -euo pipefail
+          fingerprint="$({
+            printf 'cocoapods=%s\n' "$(pod --version)"
+            shasum -a 256 Podfile Podfile.lock.template
+          } | shasum -a 256 | awk '{print $1}')"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore CocoaPods download and spec cache
+        id: cocoapods-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos/trunk
+          key: ios-cocoapods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cocoapods-key.outputs.fingerprint }}
       - name: Materialize locked CocoaPods dependency graph
         run: |
           mkdir -p artifacts
           python3 scripts/materialize_podfile_lock.py "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0"
+      - name: Record CocoaPods cache validation
+        env:
+          CACHE_KEY: ios-cocoapods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cocoapods-key.outputs.fingerprint }}
+          CACHE_HIT: ${{ steps.cocoapods-cache.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.cocoapods-cache.outputs.cache-matched-key }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          payload = {
+              "key": os.environ["CACHE_KEY"],
+              "exact_cache_hit": os.environ.get("CACHE_HIT") == "true",
+              "matched_key": os.environ.get("CACHE_MATCHED_KEY") or None,
+              "integrity_gate": "Podfile.lock.template + materialized lock validation after pod install",
+          }
+          Path("artifacts/cocoapods-cache-status.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
       - name: Compute ONNX Runtime cache identity
         id: runtime-key
         run: |
@@ -92,13 +173,71 @@ jobs:
         with:
           path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
           key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Compute Swift Domain build cache identity
+        id: domain-key
+        run: |
+          set -euo pipefail
+          toolchain_fingerprint="$(swift --version | shasum -a 256 | awk '{print $1}')"
+          fingerprint="$(printf '%s\n%s\n' "$GITHUB_SHA" "$toolchain_fingerprint" | shasum -a 256 | awk '{print $1}')"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore exact-source Swift Domain test build cache
+        id: domain-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/YujianDomain/.build
+          key: ios-yujian-domain-${{ runner.os }}-${{ runner.arch }}-${{ steps.domain-key.outputs.fingerprint }}-${{ github.sha }}
+      - name: Record Swift Domain build cache status
+        env:
+          CACHE_KEY: ios-yujian-domain-${{ runner.os }}-${{ runner.arch }}-${{ steps.domain-key.outputs.fingerprint }}-${{ github.sha }}
+          CACHE_HIT: ${{ steps.domain-cache.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.domain-cache.outputs.cache-matched-key }}
+        run: |
+          mkdir -p artifacts
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = {
+              "source_sha": os.environ["GITHUB_SHA"],
+              "key": os.environ["CACHE_KEY"],
+              "exact_cache_hit": os.environ.get("CACHE_HIT") == "true",
+              "matched_key": os.environ.get("CACHE_MATCHED_KEY") or None,
+              "toolchain_fingerprint": os.environ["CACHE_KEY"].split("-")[-2],
+          }
+          Path("artifacts/swift-domain-cache-status.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
       - name: Run app build and Simulator regression
         env:
           YUJIAN_ALLOW_MODEL_REFERENCE_PARITY_FAILURE: "1"
           YUJIAN_SKIP_GENERIC_SIMULATOR_BUILD: "1"
+          YUJIAN_SWIFT_DOMAIN_BUILD_CACHE_HIT: ${{ steps.domain-cache.outputs.cache-hit }}
           YUJIAN_DERIVED_DATA_CACHE_MATCHED_KEY: ${{ steps.derived-data.outputs.cache-matched-key }}
           YUJIAN_DERIVED_DATA_CACHE_KEY_PREFIX: ios-derived-data-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.sha }}-
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
+      - name: Save validated pinned JPEG decoder XCFramework
+        if: ${{ success() && steps.jpeg-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Native/libjpeg-turbo.xcframework
+            Native/include
+            Native/.yujian-libjpeg-turbo-ios-build.json
+          key: ${{ steps.jpeg-key.outputs.key }}
+      - name: Save successful Swift Domain test build cache
+        if: ${{ success() && github.event_name != 'pull_request' && steps.domain-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: Packages/YujianDomain/.build
+          key: ios-yujian-domain-${{ runner.os }}-${{ runner.arch }}-${{ steps.domain-key.outputs.fingerprint }}-${{ github.sha }}
+      - name: Save validated CocoaPods download and spec cache
+        if: ${{ success() && steps.cocoapods-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos/trunk
+          key: ios-cocoapods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cocoapods-key.outputs.fingerprint }}
       - name: Save successful Simulator DerivedData
         if: success()
         uses: actions/cache/save@v4
