@@ -70,18 +70,24 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertNotNil(pickerMediaItem, "No visible photo tile could be identified from the current Photos accessibility tree. See the attached tree.")
         guard let pickerMediaItem else { return }
         addScreenshot("system-photos-picker-library", from: app)
-        let mediaActivation: String
-        if pickerMediaItem.isHittable {
-            mediaActivation = "ACCESSIBILITY_ELEMENT_TAP"
-            pickerMediaItem.tap()
-        } else {
-            mediaActivation = "RELATIVE_CENTER_TAP_ON_VISIBLE_ACCESSIBILITY_MEDIA_ELEMENT"
-            pickerMediaItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        let mediaRole = pickerMediaItem.elementType
+        let mediaLabel = pickerMediaItem.label
+        let mediaFrame = pickerMediaItem.frame
+        let mediaIsEnabled = pickerMediaItem.isEnabled
+        let mediaIsHittable = pickerMediaItem.isHittable
+        let mediaActivation = mediaIsHittable
+            ? "ACCESSIBILITY_ELEMENT_TAP"
+            : "RELATIVE_CENTER_TAP_ON_VISIBLE_ACCESSIBILITY_MEDIA_ELEMENT"
+        XCTAssertTrue(mediaIsEnabled, "The visible Photos media element was disabled.")
         addTextAttachment(
             "photos-picker-media-activation",
-            contents: "method=\(mediaActivation) role=\(pickerMediaItem.elementType) label=\(pickerMediaItem.label) frame=\(NSCoder.string(for: pickerMediaItem.frame))"
+            contents: "method=\(mediaActivation) role=\(mediaRole) label=\(mediaLabel) enabled=\(mediaIsEnabled) hittable=\(mediaIsHittable) frame=\(NSCoder.string(for: mediaFrame))"
         )
+        if mediaIsHittable {
+            pickerMediaItem.tap()
+        } else {
+            pickerMediaItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         let addPhotoButton = app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH[cd] %@ OR label BEGINSWITH[cd] %@ OR label BEGINSWITH[cd] %@ OR label BEGINSWITH[cd] %@",
             "Add", "添加", "Done", "完成"
