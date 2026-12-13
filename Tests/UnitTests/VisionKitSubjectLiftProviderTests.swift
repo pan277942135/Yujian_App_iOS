@@ -80,7 +80,7 @@ final class VisionKitSubjectLiftProviderTests: XCTestCase {
         XCTAssertEqual(result.coordinateMapping, "VERIFIED_FULL_CANVAS_PIXEL_ALIGNMENT")
         XCTAssertEqual(result.alphaMask, alpha)
         XCTAssertEqual(result.nonTransparentPixelCount, 3)
-        XCTAssertEqual(result.nonTransparentBounds, VisionKitAlphaBounds(minX: 1, minY: 0, maxX: 1, maxY: 1))
+        XCTAssertEqual(result.nonTransparentBounds, VisionKitAlphaBounds(minX: 0, minY: 0, maxX: 1, maxY: 1))
         XCTAssertTrue(try XCTUnwrap(result.transparentPNG).starts(with: [0x89, 0x50, 0x4e, 0x47]))
     }
 }
