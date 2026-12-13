@@ -150,13 +150,26 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(speciesPicker.waitForExistence(timeout: 10))
         XCTAssertTrue(speciesPicker.isHittable)
         speciesPicker.tap()
-        let alternateOption = app.buttons.matching(
-            NSPredicate(format: "label IN %@", correctionCandidates)
-        ).firstMatch
-        XCTAssertTrue(alternateOption.waitForExistence(timeout: 10), "No alternate species option was exposed by the picker.")
+        let speciesOptions = app.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH %@ AND label IN %@",
+                "catch-species-option-",
+                correctionCandidates
+            )
+        )
+        XCTAssertTrue(speciesOptions.firstMatch.waitForExistence(timeout: 10), "No alternate species option was exposed by the selection list.")
+        let alternateOption = speciesOptions.allElementsBoundByIndex.first {
+            correctionCandidates.contains($0.label) && $0.isEnabled && $0.isHittable
+        }
+        guard let alternateOption else {
+            XCTFail("The selection list exposed no visible, enabled alternate species button.")
+            return
+        }
         let alternateSpeciesName = alternateOption.label
         alternateOption.tap()
-        XCTAssertTrue(app.staticTexts["recognition-correction-status"].waitForExistence(timeout: 5))
+        let correctionStatus = app.staticTexts["recognition-correction-status"]
+        XCTAssertTrue(correctionStatus.waitForExistence(timeout: 5))
+        XCTAssertEqual(correctionStatus.label, "你已改为：\(alternateSpeciesName)。模型预测会单独保留。")
         addScreenshot("editable-recognition-result-page", from: app)
 
         let storyField = app.descendants(matching: .any)

@@ -25,6 +25,7 @@ struct CatchComposerView: View {
     @State private var saveError: String?
     @State private var saveConfirmation: String?
     @State private var isSavingCatch = false
+    @State private var showSpeciesSelection = false
     @State private var showVisionKitSubjectLiftPOC = false
     @FocusState private var focusedField: InputField?
 
@@ -171,11 +172,18 @@ struct CatchComposerView: View {
                     } else if species.isEmpty {
                         ProgressView("正在读取鱼种目录…")
                     } else {
-                        Picker(recognition?.predictions.first == nil ? "手动选择鱼种" : "确认或修改鱼种", selection: $selectedSpeciesKey) {
-                            ForEach(species) { item in
-                                Text(item.commonNameZh).tag(item.speciesKey)
+                        Button {
+                            showSpeciesSelection = true
+                        } label: {
+                            HStack {
+                                Text(recognition?.predictions.first == nil ? "选择鱼种" : "确认或修改鱼种")
+                                Spacer()
+                                Text(species.first(where: { $0.speciesKey == selectedSpeciesKey })?.commonNameZh ?? "")
+                                    .foregroundStyle(AppPalette.mistBlueGray)
+                                Image(systemName: "chevron.up.chevron.down")
                             }
                         }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("catch-species-picker")
                     }
 
@@ -224,6 +232,36 @@ struct CatchComposerView: View {
                         description: Text("需要支持 VisionKit 主体提取的 iOS 设备。")
                     )
                 }
+            }
+            .sheet(isPresented: $showSpeciesSelection) {
+                NavigationStack {
+                    List(species) { item in
+                        Button {
+                            selectedSpeciesKey = item.speciesKey
+                            showSpeciesSelection = false
+                        } label: {
+                            HStack {
+                                Text(item.commonNameZh)
+                                Spacer()
+                                if selectedSpeciesKey == item.speciesKey {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(AppPalette.deepLake)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(item.commonNameZh)
+                        .accessibilityIdentifier("catch-species-option-\(item.speciesKey)")
+                    }
+                    .navigationTitle("确认或修改鱼种")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("取消") { showSpeciesSelection = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
