@@ -25,7 +25,6 @@ struct CatchComposerView: View {
     @State private var saveError: String?
     @State private var saveConfirmation: String?
     @State private var isSavingCatch = false
-    @State private var showSpeciesOptions = false
     @State private var showVisionKitSubjectLiftPOC = false
     @FocusState private var focusedField: InputField?
 
@@ -172,43 +171,26 @@ struct CatchComposerView: View {
                     } else if species.isEmpty {
                         ProgressView("正在读取鱼种目录…")
                     } else {
-                        Button {
-                            withAnimation(.default) {
-                                showSpeciesOptions.toggle()
-                            }
-                        } label: {
-                            HStack {
-                                Text(recognition?.predictions.first == nil ? "选择鱼种" : "确认或修改鱼种")
-                                Spacer()
-                                Text(species.first(where: { $0.speciesKey == selectedSpeciesKey })?.commonNameZh ?? "")
-                                    .foregroundStyle(AppPalette.mistBlueGray)
-                                Image(systemName: "chevron.up.chevron.down")
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("catch-species-picker")
-                        if showSpeciesOptions {
-                            ForEach(species) { item in
-                                Button {
-                                    selectedSpeciesKey = item.speciesKey
-                                    withAnimation(.default) {
-                                        showSpeciesOptions = false
+                        Text(recognition?.predictions.first == nil ? "选择鱼种" : "确认或修改鱼种")
+                            .font(.subheadline.weight(.medium))
+                            .accessibilityIdentifier("catch-species-picker")
+                        ForEach(species) { item in
+                            Button {
+                                selectedSpeciesKey = item.speciesKey
+                            } label: {
+                                HStack {
+                                    Text(item.commonNameZh)
+                                    Spacer()
+                                    if selectedSpeciesKey == item.speciesKey {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(AppPalette.deepLake)
                                     }
-                                } label: {
-                                    HStack {
-                                        Text(item.commonNameZh)
-                                        Spacer()
-                                        if selectedSpeciesKey == item.speciesKey {
-                                            Image(systemName: "checkmark")
-                                                .foregroundStyle(AppPalette.deepLake)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(item.commonNameZh)
-                                .accessibilityIdentifier("catch-species-option-\(item.speciesKey)")
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(item.commonNameZh)
+                            .accessibilityIdentifier("catch-species-option-\(item.speciesKey)")
                         }
                     }
 

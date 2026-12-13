@@ -164,8 +164,6 @@ final class LaunchFlowTests: XCTestCase {
             app.swipeUp()
         }
         XCTAssertTrue(speciesPicker.waitForExistence(timeout: 10))
-        XCTAssertTrue(speciesPicker.isHittable)
-        speciesPicker.tap()
         let speciesOptions = app.buttons.matching(
             NSPredicate(
                 format: "identifier BEGINSWITH %@ AND label IN %@",
@@ -173,9 +171,8 @@ final class LaunchFlowTests: XCTestCase {
                 correctionCandidates
             )
         )
-        XCTAssertTrue(speciesOptions.firstMatch.waitForExistence(timeout: 10), "Expanding fish selection exposed no alternate species button.")
         var alternateOption: XCUIElement?
-        for _ in 0..<12 {
+        for _ in 0..<18 {
             alternateOption = speciesOptions.allElementsBoundByIndex.first {
                 correctionCandidates.contains($0.label) && $0.isEnabled && $0.isHittable
             }
@@ -183,10 +180,10 @@ final class LaunchFlowTests: XCTestCase {
             app.swipeUp()
         }
         guard let alternateOption else {
-            XCTFail("Fish selection exposed no visible, enabled alternate species button after scrolling.")
+            XCTFail("The Result page exposed no visible, enabled alternate fish button after scrolling.")
             return
         }
-        addScreenshot("fish-species-selection-list-open", from: app)
+        addScreenshot("result-fish-species-options", from: app)
         let alternateSpeciesName = alternateOption.label
         alternateOption.tap()
         let correctionStatus = app.staticTexts["recognition-correction-status"]
