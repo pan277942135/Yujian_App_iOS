@@ -6,6 +6,7 @@
     "YujianApp/HomeShared/HomeLayout.swift",
     "YujianApp/HomeShared/Cards.swift",
     "YujianApp/HomeShared/GoldMotion.swift",
+    "YujianApp/Features/Home/GoldFrameClock.swift",
     "YujianApp/HomeShared/Shutter.swift"
   ],
   "roles": {

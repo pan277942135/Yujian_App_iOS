@@ -105,7 +105,7 @@ struct Review:View {
                 TimelineView(.periodic(from:.now,by:0.05)) { tick in
                     surface(time).onChange(of:tick.date) { now in
                         let dt=max(0,now.timeIntervalSince(last))*(slow ? 250:1000)
-                        time=wave ? min(540,time+dt):(time<440 ? min(440,time+dt):440+GoldMotion.next(time-440,dt))
+                        time=wave ? min(540,time+dt):(time<440 ? min(440,time+dt):440+GoldFrameClock.sample(time-440, interval:dt))
                         last=now
                         if time>=length {playing=false}
                     }
@@ -117,7 +117,7 @@ struct Review:View {
                 Button("拍照页"){change(2)}
                 Button(tools ? "收起":"实验室"){tools.toggle();load = .ready;playing=false;if scene != 1 {wave=true;time=540}}
             }.font(.subheadline).frame(maxWidth:.infinity,minHeight:32)
-            Text(tools ? "R1.6f · 预览样例 · "+stage:"R1.6f · 预览样例").font(.caption2).foregroundColor(HomeLayout.ink)
+            Text(tools ? "R2.0 · 预览样例 · "+stage:"R2.0 · 预览样例").font(.caption2).foregroundColor(HomeLayout.ink)
             if tools {controls}
         }.background(Color.white)
     }
