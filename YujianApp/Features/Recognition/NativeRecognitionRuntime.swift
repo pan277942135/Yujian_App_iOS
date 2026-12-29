@@ -63,6 +63,7 @@ struct NativeRecognitionResult: Sendable {
     let classifierModelSHA256: String
     let timingContext: RecognitionTimingContext
     let completedAt: RecognitionTimepoint
+    var contour: ContourIntent? = nil
 }
 
 /// One attempt through the native ONNX detector and TFLite classifier.
@@ -191,7 +192,11 @@ actor NativeFishRecognitionRuntime {
             throw error
         }
 
+        try Task.checkCancellation()
+        let contour = assessment.status == .ready && !RecognitionAdmission.requested("--vision-seedbox-poc")
+            ? ContourIntent(attempt, assessment: assessment, orientation: detectorEvidence.selectedOrientation) : nil
         await RecognitionDiagnostics.recordMemory(context: timingContext, phase: "before_classifier")
+        try Task.checkCancellation()
         let classifierEvidence = try await classifier.classify(
             image: image,
             crop: cropBox,
@@ -225,14 +230,19 @@ actor NativeFishRecognitionRuntime {
             startedAt: outputReadyAt,
             endedAt: RecognitionTimepoint.now
         )
-        await recordUnimplementedStages(context: timingContext, reason: .featureNotImplemented)
-        return result(
+        try Task.checkCancellation()
+        if contour == nil {
+            await recordUnimplementedStages(context: timingContext, reason: .featureNotImplemented)
+        }
+        var accepted = result(
             assessment: assessment,
             predictions: localized,
             detectorEvidence: detectorEvidence,
             classifierEvidence: classifierEvidence,
             timingContext: timingContext
         )
+        accepted.contour = contour
+        return accepted
     }
 
     private func result(
