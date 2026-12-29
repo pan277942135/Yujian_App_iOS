@@ -8,10 +8,10 @@ final class LaunchFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["home-brand-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching:.any)["home-brand-title"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["open-recognition"].exists)
 
-        app.tabBars.buttons["鱼鉴"].tap()
+        openGuide(app)
         XCTAssertTrue(app.navigationBars["鱼种目录"].waitForExistence(timeout: 3))
 
         app.tabBars.buttons["识鱼"].tap()
@@ -24,7 +24,7 @@ final class LaunchFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        app.tabBars.buttons["鱼获"].tap()
+        app.buttons["open-catch-archive"].tap()
         let addButton = app.buttons["add-manual-catch"]
         XCTAssertTrue(addButton.waitForExistence(timeout: 5))
         addButton.tap()
@@ -42,7 +42,7 @@ final class LaunchFlowTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        app.tabBars.buttons["鱼获"].tap()
+        app.buttons["open-catch-archive"].tap()
 
         XCTAssertTrue(app.staticTexts["鳙鱼"].waitForExistence(timeout: 5))
     }
@@ -75,6 +75,7 @@ final class LaunchFlowTests: XCTestCase {
         #endif
         app.launchEnvironment["YUJIAN_TEST_IMAGE_BASE64"] = photoData.base64EncodedString()
         app.launch()
+        openGuide(app)
 
         let recognitionTab = app.tabBars.buttons["识鱼"]
         XCTAssertTrue(recognitionTab.waitForExistence(timeout: 10))
@@ -200,7 +201,7 @@ final class LaunchFlowTests: XCTestCase {
         app.launchArguments = []
         app.launchEnvironment = [:]
         app.launch()
-        app.tabBars.buttons["鱼获"].tap()
+        app.buttons["open-catch-archive"].tap()
         let relaunchedSearchField = app.searchFields.firstMatch
         if relaunchedSearchField.waitForExistence(timeout: 3) {
             relaunchedSearchField.tap()
@@ -219,7 +220,7 @@ final class LaunchFlowTests: XCTestCase {
         app.launchArguments = ["--recognition-candidate-admission", "--recognition-test-fixture"]
         app.launchEnvironment["YUJIAN_TEST_IMAGE_BASE64"] = photoData.base64EncodedString()
         app.launch()
-
+        openGuide(app)
         app.tabBars.buttons["识鱼"].tap()
         XCTAssertTrue(app.staticTexts["检测状态：未检测到鱼"].waitForExistence(timeout: 180))
         XCTAssertFalse(app.staticTexts["classifier-tensor-contract"].exists)
@@ -233,11 +234,57 @@ final class LaunchFlowTests: XCTestCase {
         app.launchArguments = ["--recognition-candidate-admission", "--recognition-test-fixture"]
         app.launchEnvironment["YUJIAN_TEST_IMAGE_BASE64"] = Data("not an image".utf8).base64EncodedString()
         app.launch()
-
+        openGuide(app)
         app.tabBars.buttons["识鱼"].tap()
         XCTAssertTrue(app.alerts["模型联调失败"].waitForExistence(timeout: 180))
         XCTAssertFalse(app.staticTexts["recognition-result-photo-sha"].exists)
         XCTAssertFalse(app.staticTexts["classifier-tensor-contract"].exists)
+    }
+
+    @MainActor
+    private func openGuide(_ app: XCUIApplication) {
+        let guide=app.buttons.matching(NSPredicate(format:"label == %@ OR label CONTAINS %@", "鱼鉴","累计鱼种")).firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout:8))
+        guide.tap()
+    }
+
+    @MainActor
+    func testArchiveReturnsToHomeWithoutMask() {
+        let app=XCUIApplication()
+        app.launch()
+        let open=app.buttons["open-catch-archive"]
+        XCTAssertTrue(open.waitForExistence(timeout:8))
+        open.tap()
+        app.tabBars.buttons["首页"].tap()
+        XCTAssertTrue(app.buttons["open-recognition"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testHomeAlbumCancellationDoesNotOpenCamera() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let album = app.buttons["从相册选择"]
+        try XCTSkipUnless(album.waitForExistence(timeout: 5), "需在已确认空档案的模拟器运行")
+        album.tap()
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消","Cancel"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        cancel.tap()
+        XCTAssertTrue(app.buttons["open-catch-archive"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.alerts["相机不可用"].exists)
+    }
+
+    @MainActor
+    func testHomeSwitchesLocalRecordsWithoutContour() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let next = app.buttons["下一条鱼获"]
+        try XCTSkipUnless(next.waitForExistence(timeout: 5), "需要两条已回读的本机记录")
+        next.tap()
+        let previous = app.buttons["上一条鱼获"]
+        XCTAssertTrue(previous.waitForExistence(timeout: 5))
+        previous.tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["open-recognition"].exists)
     }
 
     @MainActor

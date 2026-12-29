@@ -1,0 +1,25 @@
+{
+  "shared": [
+    "YujianApp/HomeShared/Axis.swift",
+    "YujianApp/HomeShared/Optics.swift", "YujianApp/HomeShared/PhotoPlan.swift",
+    "YujianApp/HomeShared/HomeScene.swift",
+    "YujianApp/HomeShared/HomeLayout.swift",
+    "YujianApp/HomeShared/Cards.swift",
+    "YujianApp/HomeShared/GoldMotion.swift",
+    "YujianApp/HomeShared/Shutter.swift"
+  ],
+  "roles": {
+    "home": "YujianApp/HomeShared/HomeScene.swift",
+    "empty": "YujianApp/HomeShared/HomeScene.swift",
+    "populated": "YujianApp/HomeShared/HomeScene.swift",
+    "layout": "YujianApp/HomeShared/HomeLayout.swift",
+    "card": "YujianApp/HomeShared/Cards.swift",
+    "carousel": "YujianApp/HomeShared/Cards.swift",
+    "gold": "YujianApp/HomeShared/GoldMotion.swift",
+    "shutter": "YujianApp/HomeShared/Shutter.swift"
+  },
+  "preview": [
+    "PreviewSupport/AppPalette.swift","PreviewSupport/Pages.swift","PreviewSupport/Raster.swift",
+    "PreviewSupport/PreviewApp.swift"
+  ]
+}

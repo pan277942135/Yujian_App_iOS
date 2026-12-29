@@ -4,6 +4,12 @@ import UIKit
 import YujianDomain
 
 struct RecognitionView: View {
+    @Binding var capture: CaptureRequest?
+    @Binding var selectedTab: AppTab
+    @State private var showLibrary = false
+    @State private var fromHome = false
+    @State private var cameraStarted: TimeInterval?
+
     @State private var selectedItem: PhotosPickerItem?
     @State private var selectedPhoto: PhotoDraft?
     @State private var photoLoadAttemptID: UUID?
@@ -135,21 +141,51 @@ struct RecognitionView: View {
             .background(AppPalette.lakeWhite.ignoresSafeArea())
             .navigationTitle("拍照识鱼")
             .navigationBarTitleDisplayMode(.inline)
+            .photosPicker(isPresented:$showLibrary, selection:$selectedItem, matching:.images)
+            .onChange(of: capture, initial:true) { _, request in
+                guard let request else {return}
+                capture=nil
+                fromHome=true
+                switch request {
+                case .album:
+                    selectedItem=nil
+                    showLibrary=true
+                case .camera(let start):
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        cameraStarted=start
+                        showCamera=true
+                    } else {
+                        showCameraUnavailable=true
+                    }
+                }
+            }
+            .onChange(of:showLibrary) { _, shown in
+                if !shown && fromHome && selectedItem==nil {
+                    selectedTab = .home
+                    fromHome=false
+                }
+            }
             .onChange(of: selectedItem) { _, item in
                 guard let item else { return }
+                fromHome=false
                 cancelRecognition()
                 let startedAt = RecognitionTimepoint.now
                 let loadAttemptID = UUID()
                 photoLoadAttemptID = loadAttemptID
                 Task { await loadPhoto(from: item, loadAttemptID: loadAttemptID, startedAt: startedAt) }
             }
-            .sheet(isPresented: $showCamera) {
+            .fullScreenCover(isPresented: $showCamera, onDismiss:{
+                cameraStarted=nil
+                if fromHome {selectedTab = .home;fromHome=false}
+            }) {
                 CameraImagePicker(
                     isPresented: $showCamera,
+                    started: cameraStarted,
                     onImagePicked: { data in
+                        fromHome=false
                         acceptPhoto(data, pickerStartedAt: RecognitionTimepoint.now)
                     },
-                    onFailure: { errorMessage = $0 }
+                    onFailure: { fromHome=false; errorMessage = $0 }
                 )
                 .ignoresSafeArea()
             }
@@ -164,7 +200,7 @@ struct RecognitionView: View {
                 }
             }
             .alert("相机不可用", isPresented: $showCameraUnavailable) {
-                Button("知道了", role: .cancel) { }
+                Button("知道了", role: .cancel) {if fromHome {fromHome=false;selectedTab = .home}}
             } message: {
                 Text("请在支持相机的 iPhone 上拍摄，或从相册选择照片。")
             }
@@ -621,6 +657,7 @@ private enum PhotoLoadError: Error {
 @MainActor
 private struct CameraImagePicker: UIViewControllerRepresentable {
     @Binding var isPresented: Bool
+    let started:TimeInterval?
     let onImagePicked: (Data) -> Void
     let onFailure: (String) -> Void
 
@@ -633,6 +670,23 @@ private struct CameraImagePicker: UIViewControllerRepresentable {
         picker.sourceType = .camera
         picker.cameraCaptureMode = .photo
         picker.delegate = context.coordinator
+        let coordinator=context.coordinator
+        picker.showsCameraControls=false
+        let host=UIHostingController(rootView:CameraSurface(started:started, shoot:{ [weak picker, weak coordinator] in
+            guard let picker,let coordinator,!coordinator.busy else {return}
+            coordinator.busy=true
+            picker.takePicture()
+        },cancel:{ [weak picker] in
+            if let picker {picker.delegate?.imagePickerControllerDidCancel?(picker)}
+        },flash:{ [weak picker] in
+            guard let picker,UIImagePickerController.isFlashAvailable(for:picker.cameraDevice) else {return}
+            picker.cameraFlashMode = picker.cameraFlashMode == .on ? .off : .on
+        }))
+        host.view.backgroundColor = .clear
+        host.view.frame=picker.view.bounds
+        host.view.autoresizingMask=[.flexibleWidth,.flexibleHeight]
+        coordinator.host=host
+        picker.cameraOverlayView=host.view
         return picker
     }
 
@@ -641,6 +695,8 @@ private struct CameraImagePicker: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
         private let parent: CameraImagePicker
+        var host:UIViewController?
+        var busy=false
 
         init(parent: CameraImagePicker) {
             self.parent = parent

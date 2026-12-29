@@ -1,116 +1,160 @@
-import SwiftData
 import SwiftUI
+import SwiftData
+
+enum CaptureRequest:Equatable { case album, camera(TimeInterval) }
+struct HomeTransfer {
+    let started:TimeInterval
+    let state:HomeState
+    let media:HomeMedia
+    func snapshot(_ elapsed:Double)->HomeState {
+        var frame=state
+        frame.wave=min(540,max(0,elapsed))
+        return frame
+    }
+}
 
 struct HomeView: View {
     @Binding var selectedTab: AppTab
-    @Query(sort: \SavedFishCatch.capturedAt, order: .reverse)
-    private var catches: [SavedFishCatch]
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                Image("MorningLakeMaster")
-                    .resizable()
-                    .scaledToFill()
-                    .overlay {
-                        LinearGradient(
-                            colors: [
-                                AppPalette.lakeWhite.opacity(0.82),
-                                AppPalette.lakeWhite.opacity(0.18),
-                                AppPalette.deepLake.opacity(0.12),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-                    .ignoresSafeArea()
-
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("渔见 AI")
-                                .font(.system(size: 26, weight: .semibold, design: .serif))
-                                .accessibilityIdentifier("home-brand-title")
-                            Text("拍照收集每次渔获")
-                                .font(.system(size: 12, weight: .medium))
-                                .tracking(2)
-                        }
-                        .foregroundStyle(AppPalette.deepLake)
-
-                        Spacer()
-
-                        Button {
-                            selectedTab = .catches
-                        } label: {
-                            Label("我的鱼获", systemImage: "book.closed")
-                                .font(.subheadline.weight(.medium))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                                .background(.regularMaterial, in: Capsule())
-                        }
-                        .tint(AppPalette.deepLake)
-                        .accessibilityIdentifier("open-catch-archive")
-                    }
-
-                    Spacer(minLength: 44)
-
-                    VStack(alignment: .leading, spacing: 18) {
-                        Text(catches.isEmpty ? "现在，轮到你\n记录第一条鱼。" : "把每次渔获\n留在湖畔。")
-                            .font(.system(size: 38, weight: .medium, design: .serif))
-                            .lineSpacing(5)
-                            .foregroundStyle(AppPalette.deepLake)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Rectangle()
-                            .fill(AppPalette.warmGold)
-                            .frame(width: 116, height: 3)
-
-                        Text(catches.isEmpty ? "从一张照片开始，写下你的第一段钓鱼记忆。" : "已经记录 \(catches.count) 条鱼获。继续记录湖上的新故事。")
-                            .font(.body)
-                            .foregroundStyle(AppPalette.deepLake.opacity(0.82))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 56)
-
-                    VStack(spacing: 14) {
-                        Text("对准鱼获，拍一张")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-
-                        Button {
-                            selectedTab = .recognition
-                        } label: {
-                            Image(systemName: "camera")
-                                .font(.system(size: 31, weight: .regular))
-                                .foregroundStyle(AppPalette.deepLake)
-                                .frame(width: 88, height: 88)
-                                .background(.white.opacity(0.96), in: Circle())
-                                .overlay {
-                                    Circle().stroke(AppPalette.warmGold, lineWidth: 2.5)
-                                }
-                                .shadow(color: .black.opacity(0.18), radius: 16, y: 7)
-                        }
-                        .accessibilityLabel("拍照识鱼")
-                        .accessibilityIdentifier("open-recognition")
-
-                        Button {
-                            selectedTab = .guide
-                        } label: {
-                            Label("查看鱼种目录", systemImage: "fish")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.white)
-                                .padding(.vertical, 8)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 10)
-                }
-                .padding(.horizontal, 26)
-                .padding(.top, 12)
-                .padding(.bottom, 12)
-            }
-            .toolbar(.hidden, for: .navigationBar)
+    @Binding var capture: CaptureRequest?
+    @Binding var transition:HomeTransfer?
+    @Query(sort: \SavedFishCatch.capturedAt, order: .reverse) private var catches: [SavedFishCatch]
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.modelContext) private var context
+    @State private var load:ArchivePhase = .loading
+    @State private var selected = ""
+    private func confirm() {
+        do {
+            _ = try context.fetchCount(FetchDescriptor<SavedFishCatch>())
+            load = .ready
+        } catch {load = .failed}
+    }
+    @Environment(\.scenePhase) private var phase
+    @ScaledMetric private var typeSize:CGFloat=17
+    @State private var serial=0
+    @State private var ready:Int?
+    @State private var settling:Task<Void,Never>?
+    private func cancel() {
+        settling?.cancel()
+        serial+=1
+        ready=nil
+    }
+    private func select(_ id:String) {
+        guard selected != id else {return}
+        cancel()
+        selected=id
+        let token=serial
+        settling=Task { @MainActor in
+            try? await Task.sleep(for:.milliseconds(455))
+            guard !Task.isCancelled,serial==token,phase == .active,!reduce,selectedTab == .home,
+                  detail==nil,selected==id,catches.count>1 else {return}
+            ready=token
         }
+    }
+    @State private var detail: SavedFishCatch?
+    @State private var profile = false
+    @State private var days = false
+    @State private var day = Date()
+
+    private var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier:"Asia/Shanghai")!
+        return c
+    }
+    private var entries: [SavedFishCatch] {
+        var seen = Set<String>()
+        return catches.sorted {
+            $0.capturedAt == $1.capturedAt ? $0.clientRecordID < $1.clientRecordID : $0.capturedAt > $1.capturedAt
+        }.filter { seen.insert($0.serverCatchID.map { "remote:"+$0 } ?? "local:"+$0.clientRecordID).inserted }
+    }
+    private static func makeFormatter(_ pattern: String) -> DateFormatter {
+        let value = DateFormatter()
+        value.locale = Locale(identifier:"zh_CN")
+        value.timeZone = TimeZone(identifier:"Asia/Shanghai")
+        value.dateFormat = pattern
+        return value
+    }
+    private static let shortDate = makeFormatter("M月d日 HH:mm")
+    private static let longDate = makeFormatter("yyyy年M月d日 HH:mm")
+    private func snapshot(_ rows:[SavedFishCatch]) -> HomeState {
+        let cal = calendar
+        let now = Date()
+        let short = Self.shortDate
+        let long = Self.longDate
+        let cards = rows.map { item in
+            let formatter = cal.isDate(item.capturedAt,equalTo:now,toGranularity:.year) ? short:long
+            return HomeRecord(id:item.clientRecordID,name:item.speciesName,date:formatter.string(from:item.capturedAt),
+                media:"photo:"+item.clientRecordID,weight:item.weightKilograms.map { "重量  \($0.formatted()) kg" },
+                length:item.lengthCentimeters.map { "长度  \($0.formatted()) cm" })
+        }
+        let species = Set(rows.map { $0.speciesID ?? $0.speciesKey }.filter { !$0.isEmpty })
+        let count = Set(rows.map { cal.startOfDay(for:$0.capturedAt) }).count
+        return HomeState(load:_catches.fetchError == nil ? load:.failed,records:cards,selectedID:selected,species:species.count,days:count,reduce:reduce,fontScale:Double(typeSize/17))
+    }
+    var body: some View {
+        let rows = entries
+        let state = snapshot(rows)
+        let render:HomeMedia={ key,s in
+            if key.hasPrefix("photo:"), let item = rows.first(where:{ "photo:"+$0.clientRecordID == key }) {
+                return AnyView(NativePhoto(record:item,ticket:selected==item.clientRecordID ? ready:nil))
+            }
+            return AnyView(NativeWater(key:key,state:s))
+        }
+        HomeScene(state:state,media:render) { action in
+            cancel()
+            switch action {
+            case .interrupt: break
+            case .retry: confirm()
+            case .select(let id): select(id)
+            case .detail(let id): detail=rows.first { $0.clientRecordID==id }
+            case .archive: selectedTab = .catches
+            case .guide: selectedTab = .guide
+            case .camera:
+                guard selectedTab == .home,capture==nil,transition==nil else {return}
+                let now=ProcessInfo.processInfo.systemUptime
+                if !reduce {transition=HomeTransfer(started:now,state:state,media:render)}
+                capture = .camera(now)
+                selectedTab = .recognition
+            case .album: capture = .album; selectedTab = .recognition
+            case .days: day=rows.first?.capturedAt ?? Date(); days=true
+            case .profile: profile=true
+            default: break
+            }
+        }
+        .toolbar(.hidden,for:.tabBar)
+        .onAppear {confirm()}
+        .onDisappear {cancel()}
+        .onChange(of:phase) { _,_ in cancel() }
+        .onChange(of:reduce) { _,_ in cancel() }
+        .onChange(of:selectedTab) { _,_ in cancel() }
+        .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            cancel()
+            Task { await HomeImageCache.shared.purge() }
+        }
+        .onChange(of:rows.map { $0.imageSHA256 }) { _,_ in cancel() }
+        .onChange(of:rows.map(\.clientRecordID)) { old,new in
+            cancel()
+            if !new.contains(selected) {
+                let i = min(old.firstIndex(of:selected) ?? 0,new.count-1)
+                selected = i<0 ? "" : new[i]
+            }
+        }
+        .sheet(item:$detail) { item in
+            NavigationStack {
+                CatchDetailView(record:item).toolbar { ToolbarItem(placement:.cancellationAction) {Button("返回"){detail=nil}} }
+            }
+        }
+        .sheet(isPresented:$days) {
+            NavigationStack {
+                List {
+                    DatePicker("记录日",selection:$day,displayedComponents:.date).environment(\.timeZone,calendar.timeZone)
+                    ForEach(rows.filter{calendar.isDate($0.capturedAt,inSameDayAs:day)}) { item in
+                        NavigationLink(item.speciesName) { CatchDetailView(record:item) }
+                    }
+                }.navigationTitle("按记录日浏览").toolbar {Button("返回"){days=false}}
+            }
+        }
+        .alert("本机档案",isPresented:$profile) {
+            Button("好") {}
+        } message: {Text("此处展示设备本地记录。请在鱼获详情的同步入口登录。")}
     }
 }

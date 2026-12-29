@@ -52,5 +52,7 @@ enum CatchPhotoStorage {
     static func remove(fileName: String?) {
         guard let url = fileURL(for: fileName) else { return }
         try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: url.appendingPathExtension("contour-v1"))
+        try? FileManager.default.removeItem(at: url.appendingPathExtension("identity-v1"))
     }
 }
