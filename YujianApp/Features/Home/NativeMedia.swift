@@ -96,7 +96,7 @@ struct NativePhoto:View {
     @Environment(\.modelContext) private var context
     @State private var suppressedTicket: Int?
     @State private var rigKey = ""
-    let record:SavedFishCatch
+    let record:HomeEntry
     var ticket:Int?
     @State private var rig:NativeRig?
     @State private var image:UIImage?
@@ -105,7 +105,7 @@ struct NativePhoto:View {
     @State private var loadedKey=""
     @State private var failed=false
     var body:some View {
-        let file=record.imageFileName, sha=record.imageSHA256, client=record.clientRecordID
+        let file=record.imageFileName, sha=record.imageSHA256, client=record.id
         GeometryReader { g in
             let target = max(1280,Int(ceil(max(g.size.width,g.size.height)*scale/64))*64)
             let key=[String(target),client,file ?? "",sha ?? "",String(retry)].joined(separator:"|")

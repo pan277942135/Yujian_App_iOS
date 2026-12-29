@@ -27,7 +27,8 @@ struct HomeState {
     var lab=false
     var deferDrag=false
 
-    var selected:Int { records.firstIndex { $0.id == selectedID } ?? 0 }
+    var selectedOffset = 0
+    var selected:Int { records.indices.contains(selectedOffset) ? selectedOffset : 0 }
 }
 struct HomeLayout {
     let width,height,unit,card,center,shutter:CGFloat

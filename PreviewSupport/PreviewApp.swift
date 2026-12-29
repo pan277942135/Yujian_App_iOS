@@ -52,9 +52,10 @@ struct Review:View {
         playing=false
     }
     func surface(_ t:Double)->some View {
-        let state=HomeState(load:load,records:scene==1 ? samples:[],selectedID:id,species:2,days:2,camera:scene==2,
+        var state=HomeState(load:load,records:scene==1 ? samples:[],selectedID:id,species:2,days:2,camera:scene==2,
             wave:tools && wave ? t:540,demoTime:tools && !wave ? t:nil,strength:raw ? 0:[0,0.53,1][energy],
             depth:depth && !raw,optics:optics,lab:tools,deferDrag:true)
+        state.selectedOffset = samples.firstIndex { $0.id == id } ?? 0
         return HomeScene(state:state,media:{ key,s in AnyView(Bitmap(name:key,state:s)) },send:handle)
             .scaleEffect(zoom && tools ? 2:1,anchor:wave ? .bottom:.center)
     }

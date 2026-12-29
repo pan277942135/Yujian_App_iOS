@@ -163,3 +163,29 @@ for n in 0..<1000 {
     precondition(rowIndex.photoOffset("photo:" + rowIDs[n]) == n)
 }
 print("home index: empty, 1000 rows, duplicate, missing and non-photo keys ok")
+
+let date = Date(timeIntervalSince1970: 0)
+let nearMidnight = Date(timeIntervalSince1970: 16*3600)
+let entries = [
+    HomeEntry(id:"z",server:"a",capturedAt:date,speciesID:nil,speciesKey:"old"),
+    HomeEntry(id:"a",server:nil,capturedAt:date,speciesID:nil,speciesKey:"fish"),
+    HomeEntry(id:"b",server:"a",capturedAt:nearMidnight,speciesID:"fish",speciesKey:"other"),
+    HomeEntry(id:"c",server:nil,capturedAt:date,speciesID:nil,speciesKey:"second")
+]
+let archive = HomeArchive(entries.reversed())
+precondition(archive.index.ids == ["b","a","c"] && archive.species == 2 && archive.days == 2)
+precondition(HomeArchive(entries + entries).index.ids == archive.index.ids)
+precondition(HomeArchive([]).index.ids.isEmpty)
+print("Shanghai day, server/client namespaces, duplicates and ties ok")
+var stencil=[UInt8](repeating:0,count:160*100)
+for y in 30..<60 { for x in 20..<140 { stencil[y*160+x]=255 } }
+func check(_ bytes:[UInt8], _ error:ContourQuality.Rejection?, x:Range<Int> = 20..<140) {
+    do {try ContourQuality.validate(bytes,width:160,height:100,x:x,y:30..<60);precondition(error==nil)}
+    catch let failure as ContourQuality.Rejection {precondition(failure==error)}
+    catch {fatalError()}
+    print(error?.rawValue ?? "connected")
+}
+check(stencil,nil);check(stencil,.association,x:0..<12);check([],.dimensions)
+var cut=stencil;cut[0]=255;check(cut,.clipped)
+cut=stencil;cut[25*160+100]=255;check(cut,.fragmented)
+check([UInt8](repeating:0,count:16000),.empty)
