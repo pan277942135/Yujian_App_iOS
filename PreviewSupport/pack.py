@@ -1,4 +1,4 @@
-"""Compile lossless tiles from verified R1 materials. Only effect maps use indexed sampling."""
+"""Compile verified R1 materials for the SwiftUI preview only."""
 from pathlib import Path
 from PIL import Image
 import base64,sys,json,hashlib,zipfile,io,math
@@ -27,6 +27,8 @@ with out.open('w') as f:
   buffer=io.BytesIO()
   proxy.save(buffer,format="PNG")
   emit(f' static let lab{name}=Sheet({pw},{ph},[Tile(0,0,{pw},{ph},0,0,{pw},{ph},"'+base64.b64encode(buffer.getvalue()).decode()+'")])')
+  # Keep source dimensions and alpha assets. Indexed PNG bounds cold Wasm decode work.
+  display=im.convert("RGB").quantize(colors=256,dither=0) if name in ("lake","aqua","qing","gui") else im
   nx,ny=1,1
   tiles=[]
   for y in range(ny):
@@ -34,8 +36,8 @@ with out.open('w') as f:
     box=(x*w//nx,y*h//ny,(x+1)*w//nx,(y+1)*h//ny)
     edge=(max(0,box[0]-2),max(0,box[1]-2),min(w,box[2]+2),min(h,box[3]+2))
     buf=io.BytesIO()
-    im.crop(edge).save(buf,format='PNG')
-    assert Image.open(buf).convert('RGBA').tobytes()==im.crop(edge).convert('RGBA').tobytes()
+    display.crop(edge).save(buf,format='PNG')
+    assert Image.open(buf).convert('RGBA').tobytes()==display.crop(edge).convert('RGBA').tobytes()
     tiles.append('Tile('+','.join(map(str,box+edge))+',"'+base64.b64encode(buf.getvalue()).decode()+'")')
   print(name,w,h,len(tiles),row['sha256'])
   emit(' static let '+name+'=Sheet('+str(w)+','+str(h)+',['+',\n'.join(tiles)+'])')
