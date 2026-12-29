@@ -23,6 +23,8 @@ jobs:
         run: brew install xcodegen
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
+      - name: Prepare pinned JPEG decoder and notices
+        run: bash scripts/prepare_libjpeg_turbo_ios.sh artifacts
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
       - name: Build ONNX Runtime from official source

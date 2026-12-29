@@ -13,15 +13,23 @@ final class ModelImagePreprocessorTests: XCTestCase {
         XCTAssertEqual(image.width, 960)
         XCTAssertEqual(image.height, 720)
         print("LICENSED_DECODE", image.decoderIdentity, digest)
-        #if DEBUG && YUJIAN_PARITY_JPEG
         XCTAssertEqual(image.decoderIdentity, "libjpeg-turbo 3.2.1 RGB8")
         XCTAssertEqual(
             digest,
             "4fb3482c394422b5da51ef14a4a01fe8f220d9a1803091cb87c47887d9d865f9"
         )
-        #else
-        XCTAssertEqual(image.decoderIdentity, "ImageIO/CoreGraphics")
-        #endif
+    }
+
+    func testPinnedDecoderBoundaries() {
+        for edge in [2047, 2048, 2049] {
+            for (w, h) in [(edge, 12), (12, edge)] {
+                XCTAssertEqual(CanonicalRGBImage.usesPinnedDecoder(width: w, height: h, isJPEG: true), edge <= 2048)
+            }
+        }
+        for (w, h) in [(4000, 3000), (8000, 6000), (0, 1)] {
+            XCTAssertFalse(CanonicalRGBImage.usesPinnedDecoder(width: w, height: h, isJPEG: true))
+        }
+        XCTAssertFalse(CanonicalRGBImage.usesPinnedDecoder(width: 640, height: 480, isJPEG: false))
     }
 
     func testExifOrientationAppliesAllEightPixelMappings() {

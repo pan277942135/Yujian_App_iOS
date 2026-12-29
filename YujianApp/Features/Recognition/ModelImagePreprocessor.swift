@@ -25,10 +25,12 @@ struct CanonicalRGBImage: Sendable {
         self.decoderIdentity = decoderIdentity
     }
 
+    static func usesPinnedDecoder(width: Int, height: Int, isJPEG: Bool) -> Bool {
+        isJPEG && (1...2048).contains(width) && (1...2048).contains(height)
+    }
+
     static func decode(_ encoded: Data) throws -> Self {
-        #if DEBUG && YUJIAN_PARITY_JPEG
         guard encoded.count <= 64_000_000 else { throw ModelImagePreprocessorError.imageTooLarge }
-        #endif
         guard let source = CGImageSourceCreateWithData(encoded as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let sourceWidth = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
@@ -41,16 +43,14 @@ struct CanonicalRGBImage: Sendable {
         let sourcePixels = sourceWidth.multipliedReportingOverflow(by: sourceHeight)
         guard !sourcePixels.overflow else { throw ModelImagePreprocessorError.imageTooLarge }
 
-        #if DEBUG && YUJIAN_PARITY_JPEG
-        // Only the controlled model parity target links the pinned decoder.
         // Retain the ImageIO path for large images and color-managed inputs.
-        if max(sourceWidth, sourceHeight) <= 2048, CGImageSourceGetType(source) as String? == UTType.jpeg.identifier {
+        if usesPinnedDecoder(width: sourceWidth, height: sourceHeight,
+                             isJPEG: CGImageSourceGetType(source) as String? == UTType.jpeg.identifier) {
             let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
             if let decoded = try decodeUnprofiledJPEG(encoded) {
                 return decoded.applyingExifOrientation(orientation)
             }
         }
-        #endif
         let maximumDimension = sourcePixels.partialValue > 16_000_000
             ? min(max(sourceWidth, sourceHeight), 4_096)
             : max(sourceWidth, sourceHeight)
@@ -112,7 +112,6 @@ struct CanonicalRGBImage: Sendable {
         return Self(width: image.width, height: image.height, pixels: rgb, decoderIdentity: "ImageIO/CoreGraphics")
     }
 
-    #if DEBUG && YUJIAN_PARITY_JPEG
     private static func decodeUnprofiledJPEG(_ encoded: Data) throws -> Self? {
         var output: UnsafeMutablePointer<UInt8>?
         var outputWidth = 0
@@ -123,7 +122,7 @@ struct CanonicalRGBImage: Sendable {
                 address,
                 bytes.count,
                 2_048,
-                24_000_000,
+                2_048 * 2_048,
                 &output,
                 &outputWidth,
                 &outputHeight
@@ -145,7 +144,6 @@ struct CanonicalRGBImage: Sendable {
         )
     }
 
-    #endif
 
     func applyingExifOrientation(_ orientation: Int) -> Self {
         guard (1...8).contains(orientation), orientation != 1 else { return self }

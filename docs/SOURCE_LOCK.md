@@ -90,3 +90,7 @@ Commit 77e52c9 built under Xcode 16.4 but the licensed fixture failed the strict
 | pan277942135/Yujian main | `84f875ab77c097409e5c4b33fc1dba382d775600` | Unchanged. Preserve offline save, local identity and remote receipt handling. |
 
 PR #1 `fce5e2f3a2ff3432161653af63214cf71c5ae39b` remains a historical reference. Keep the existing fixture and its own historical upstream provenance. Check current heads and record material drift in the original session. No production recognition, segmentation quality or device performance approval is granted by this documentation update.
+
+### R2.0 ordinary decoder correction
+
+Run 52499698583 at 308894a produced two different RGB8 hashes for the same licensed JPEG. The pinned path passed all seven checks while ImageIO failed five. Both hosts now link the existing pinned libjpeg-turbo 3.2.1 XCFramework and ship its notices. Run scripts/prepare_libjpeg_turbo_ios.sh before XcodeGen for device arm64 and simulator arm64/x86_64. Unprofiled JPEGs up to 2048 on each axis use the shared RGB8 bridge. Embedded ICC, larger images and non-JPEG formats retain ImageIO. Encoded input is capped at 64 MB. The release admission gate remains closed. To roll back, revert this decoder integration together with its project settings and tests. Keep the strict comparator and model pins unchanged.

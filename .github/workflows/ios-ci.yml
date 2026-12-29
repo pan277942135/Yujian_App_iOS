@@ -36,7 +36,7 @@ jobs:
       - name: Exercise domain, motion, storage and selection on Linux
         run: |
           swift --version
-          find YujianApp Tests PreviewSupport -name "*.swift" -print0 | xargs -0 swiftc -frontend -parse -swift-version 6 -D DEBUG -D YUJIAN_PARITY_JPEG
+          find YujianApp Tests PreviewSupport -name "*.swift" -print0 | xargs -0 swiftc -frontend -parse -swift-version 6 -D DEBUG
           swift test --package-path Packages/YujianDomain
           bash scripts/r2/check.sh "$RUNNER_TEMP/r2"
       - uses: actions/upload-artifact@v4
@@ -128,7 +128,7 @@ jobs:
       - name: Run full Simulator build and UI regression
         id: controlled
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
-      - name: Validate ordinary ImageIO independently on a clean simulator
+      - name: Validate ordinary app decoding independently on a clean simulator
         if: ${{ !cancelled() && (steps.controlled.outcome == 'success' || steps.controlled.outcome == 'failure') }}
         id: ordinary
         env:

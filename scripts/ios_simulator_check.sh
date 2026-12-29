@@ -14,12 +14,12 @@ xcrun --sdk iphonesimulator --show-sdk-version | tee "$artifact_directory/ios-si
 
 case "${YUJIAN_DECODER_GROUP:-controlled}" in
   controlled)
-    bash "$repo_root/scripts/prepare_libjpeg_turbo_ios.sh" "$artifact_directory"
     spec=project-parity.yml ;;
   ordinary) spec=project.yml ;;
   *) echo "Unknown decoder group" >&2; exit 2 ;;
 esac
 printf '%s %s\n' "$source_sha" "$spec" | tee "$artifact_directory/decoder-group.txt"
+bash "$repo_root/scripts/prepare_libjpeg_turbo_ios.sh" "$artifact_directory"
 xcodegen generate --spec "$repo_root/$spec"
 runtime_pods_directory="${YUJIAN_ORT_PODS_DIR:-${TMPDIR:-/tmp}/yujian-onnxruntime-pods-1.29.0}"
 if [[ -f "$runtime_pods_directory/onnxruntime-c/onnxruntime-c.podspec" \

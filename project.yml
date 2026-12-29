@@ -12,6 +12,13 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: NativeSupport
+      - path: ThirdPartyNotices/libjpeg-turbo/README.txt
+        buildPhase: resources
+      - path: ThirdPartyNotices/libjpeg-turbo/LICENSE.md
+        buildPhase: resources
+      - path: ThirdPartyNotices/libjpeg-turbo/README.ijg
+        buildPhase: resources
       - path: YujianApp
         excludes:
           - Info.plist
@@ -20,9 +27,13 @@ targets:
       - path: Models/Classifier/fish_classifier_v0_2.tflite
         buildPhase: resources
     dependencies:
+      - framework: Native/libjpeg-turbo.xcframework
+        embed: false
       - package: YujianDomain
     settings:
       base:
+        SWIFT_OBJC_BRIDGING_HEADER: NativeSupport/YujianApp-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Native/include
         PRODUCT_BUNDLE_IDENTIFIER: com.yujian.ai.ios
         PRODUCT_NAME: 渔见 AI
         PRODUCT_MODULE_NAME: YujianApp

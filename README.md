@@ -23,6 +23,7 @@ brew install xcodegen
 brew install cocoapods
 sha256sum -c Models/SHA256SUMS
 python3 scripts/validate_model_contracts.py
+bash scripts/prepare_libjpeg_turbo_ios.sh artifacts
 xcodegen generate --spec project.yml
 scripts/build_onnxruntime_ios.sh
 pod install --project-directory=.
