@@ -121,7 +121,13 @@ jobs:
             Native/.yujian-libjpeg-turbo-ios-build.json
           key: jpeg-ios-${{ steps.jpeg-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Run full Simulator build and UI regression
+        id: controlled
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
+      - name: Validate ordinary ImageIO independently on a clean simulator
+        if: ${{ !cancelled() && (steps.controlled.outcome == 'success' || steps.controlled.outcome == 'failure') }}
+        env:
+          YUJIAN_DECODER_GROUP: ordinary
+        run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts/ordinary" "$RUNNER_TEMP/yujian-ordinary"
       - name: Save build evidence
         if: always()
         uses: actions/upload-artifact@v4

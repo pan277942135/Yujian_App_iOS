@@ -12,8 +12,15 @@ xcodebuild -version | tee "$artifact_directory/xcode-version.txt"
 swift --version | tee "$artifact_directory/swift-version.txt"
 xcrun --sdk iphonesimulator --show-sdk-version | tee "$artifact_directory/ios-simulator-sdk-version.txt"
 
-bash "$repo_root/scripts/prepare_libjpeg_turbo_ios.sh" "$artifact_directory"
-xcodegen generate --spec "$repo_root/project-parity.yml"
+case "${YUJIAN_DECODER_GROUP:-controlled}" in
+  controlled)
+    bash "$repo_root/scripts/prepare_libjpeg_turbo_ios.sh" "$artifact_directory"
+    spec=project-parity.yml ;;
+  ordinary) spec=project.yml ;;
+  *) echo "Unknown decoder group" >&2; exit 2 ;;
+esac
+printf '%s %s\n' "$source_sha" "$spec" | tee "$artifact_directory/decoder-group.txt"
+xcodegen generate --spec "$repo_root/$spec"
 runtime_pods_directory="${YUJIAN_ORT_PODS_DIR:-${TMPDIR:-/tmp}/yujian-onnxruntime-pods-1.29.0}"
 if [[ -f "$runtime_pods_directory/onnxruntime-c/onnxruntime-c.podspec" \
   && -f "$runtime_pods_directory/onnxruntime-objc/onnxruntime-objc.podspec" ]]; then
@@ -86,6 +93,12 @@ if [[ -z "$device_id" ]]; then
   required_major="${YUJIAN_REQUIRED_SIMULATOR_OS_MAJOR:-any}"
   printf 'No available iPhone Simulator matches the required iOS major version: %s\n' "$required_major" >&2
   exit 5
+fi
+if [[ "$spec" == project.yml && "${GITHUB_ACTIONS:-}" == true ]]; then
+  # A separate Simulator container prevents B's evidence or saved catches from leaking into A.
+  read -r type runtime < <(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["deviceTypeIdentifier"]+" "+r for r,ds in json.load(sys.stdin)["devices"].items() for d in ds if d["udid"]==sys.argv[1]))' "$device_id")
+  device_id="$(xcrun simctl create "Yujian-ordinary-$GITHUB_RUN_ID" "$type" "$runtime")"
+  trap 'xcrun simctl delete "$device_id" || true' EXIT
 fi
 printf '%s\n' "$device_id" > "$artifact_directory/simulator-device-id.txt"
 simulator_details="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; target=sys.argv[1]; print(next(runtime + " · " + device["name"] for runtime,group in d.items() for device in group if device["udid"]==target))' "$device_id")"

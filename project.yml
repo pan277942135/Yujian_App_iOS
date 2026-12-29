@@ -61,6 +61,7 @@ targets:
       - target: YujianApp
     settings:
       base:
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/渔见 AI.app/YujianApp"
         PRODUCT_BUNDLE_IDENTIFIER: com.yujian.ai.ios.tests
         SWIFT_VERSION: "6.0"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"

@@ -24,6 +24,8 @@ targets:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DEBUG YUJIAN_PARITY_JPEG
   YujianAppTests:
     settings:
+      base:
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/YujianApp.app/YujianApp"
       configs:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DEBUG YUJIAN_PARITY_JPEG

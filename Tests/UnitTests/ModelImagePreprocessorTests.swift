@@ -4,8 +4,7 @@ import XCTest
 import YujianDomain
 
 final class ModelImagePreprocessorTests: XCTestCase {
-    #if DEBUG && YUJIAN_PARITY_JPEG
-    func testCanonicalJPEGBytesMatchAndroidBitmapFactoryReference() throws {
+    func testLicensedDecoderIdentity() throws {
         let bundle = Bundle(for: Self.self)
         let url = try XCTUnwrap(bundle.url(forResource: "yellow_catfish_cc_by_3_0", withExtension: "jpg"))
         let image = try CanonicalRGBImage.decode(Data(contentsOf: url))
@@ -13,14 +12,17 @@ final class ModelImagePreprocessorTests: XCTestCase {
 
         XCTAssertEqual(image.width, 960)
         XCTAssertEqual(image.height, 720)
+        print("LICENSED_DECODE", image.decoderIdentity, digest)
+        #if DEBUG && YUJIAN_PARITY_JPEG
         XCTAssertEqual(image.decoderIdentity, "libjpeg-turbo 3.2.1 RGB8")
         XCTAssertEqual(
             digest,
             "4fb3482c394422b5da51ef14a4a01fe8f220d9a1803091cb87c47887d9d865f9"
         )
+        #else
+        XCTAssertEqual(image.decoderIdentity, "ImageIO/CoreGraphics")
+        #endif
     }
-
-    #endif
 
     func testExifOrientationAppliesAllEightPixelMappings() {
         let values: [UInt8] = [1, 2, 3, 4, 5, 6]
