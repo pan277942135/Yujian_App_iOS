@@ -36,6 +36,7 @@ jobs:
       - name: Exercise domain, motion, storage and selection on Linux
         run: |
           swift --version
+          find YujianApp Tests PreviewSupport -name "*.swift" -print0 | xargs -0 swiftc -frontend -parse -swift-version 6 -D DEBUG -D YUJIAN_PARITY_JPEG
           swift test --package-path Packages/YujianDomain
           bash scripts/r2/check.sh "$RUNNER_TEMP/r2"
       - uses: actions/upload-artifact@v4
@@ -45,6 +46,10 @@ jobs:
           if-no-files-found: error
 
   ios:
+    # Explicit preview iterations run Linux checks. Normal milestone pushes,
+    # PRs and dispatches always exercise both strict decoder groups.
+    if: >-
+      github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'iteration(ios):')
     # Keep one acquired native run and only the newest pending push. Frequent
     # commits must not repeatedly discard a warm runner during Xcode tests.
     concurrency:
