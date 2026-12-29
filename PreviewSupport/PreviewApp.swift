@@ -68,11 +68,11 @@ struct Review:View {
         return time>=1210 ? "原照":"回落"
     }
     var controls:some View {
-        VStack(spacing:5) {
+        VStack(spacing:2) {
             HStack {
                 Button("翻卡"){scene=1;wave=false;jump(1210)}
                 Button("双波"){load = .ready;wave=true;jump(540)}
-                Text("\(Int(time)) ms").font(.caption.monospaced())
+                Text(stage+" \(Int(time)) ms").font(.caption.monospaced())
                 Button(zoom ? "还原":"2×"){zoom.toggle()}
                 Button(slow ? "¼×":"1×"){slow.toggle();playing=false}
             }
@@ -98,7 +98,7 @@ struct Review:View {
                     Button("换鱼"){id=id=="gui" ? "qing":"gui";jump(440)}
                 }
             }
-        }.font(.caption).padding(.bottom,6)
+        }.font(.caption)
     }
     var scenePanel:some View {
         VStack(spacing:0) {
@@ -116,9 +116,9 @@ struct Review:View {
                 Button("空首页"){change(0)}
                 Button("有鱼获"){change(1)}
                 Button("拍照页"){change(2)}
-                Button(tools ? "收起":"实验室"){tools.toggle();load = .ready;playing=false;if scene != 1 {wave=true;time=540}}
+                Button(tools ? "收起样例":"实验室"){tools.toggle();load = .ready;playing=false;if scene != 1 {wave=true;time=540}}
             }.font(.subheadline).frame(maxWidth:.infinity,minHeight:32)
-            Text(tools ? "R2.0 · 预览样例 · "+stage:"R2.0 · 预览样例").font(.caption2).foregroundColor(HomeLayout.ink)
+            if !tools { Text("R2.0 收尾版 · 预览样例").font(.caption2).foregroundColor(HomeLayout.ink) }
             if tools {controls}
         }.background(Color.white)
     }

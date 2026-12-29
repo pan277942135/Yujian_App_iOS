@@ -21,8 +21,10 @@ struct Sheet {
 @MainActor final class TileStore {
     static let shared=TileStore()
     var cache:[String:CGImage]=[:]
-    func read(_ tile:Tile,_ key:String)->CGImage? {
+    func read(_ name:String, lab:Bool)->CGImage? {
+        let key = lab ? "lab"+name:name
         if let image=cache[key] {return image}
+        let tile = (lab ? TextureBank.lab(name):TextureBank.get(name)).parts[0]
         guard let data=Data(base64Encoded:tile.source),
               let src=CGImageSourceCreateWithData(data as CFData,nil),
               let im=CGImageSourceCreateImageAtIndex(src,0,nil) else {return nil}
@@ -33,17 +35,25 @@ struct Sheet {
 struct PhotoLayer:View {
     let name:String
     let lab:Bool
+    @State private var ready = false
     var body:some View {
-        let s=lab ? TextureBank.lab(name):TextureBank.get(name)
         GeometryReader { geo in
             let w=geo.size.width,h=geo.size.height
-            if let im=TileStore.shared.read(s.parts[0],lab ? "lab"+name:name) {
+            if (ready || (name != "gui" && name != "qing")),
+               let im=TileStore.shared.read(name, lab:lab) {
                 if ["lake","aqua"].contains(name) {
                     Image(decorative:im,scale:1).resizable().scaledToFill().frame(width:w,height:h).clipped()
                 } else {
                     Image(decorative:im,scale:1).resizable().frame(width:w,height:h)
                 }
             }
+        }
+        .task(id: name) {
+            // Allow the background to present before decoding each fixture.
+            guard name == "gui" || name == "qing" else { return }
+            try? await Task.sleep(nanoseconds: name == "gui" ? 500_000_000 : 150_000_000)
+            guard !Task.isCancelled else { return }
+            ready = true
         }
     }
 }
