@@ -59,3 +59,16 @@ For [iOS R1](ios-r1/CONTRACT.md) only. Preserve the preceding R1.1 model and API
 | pan277942135/Yujian | `84f875ab77c097409e5c4b33fc1dba382d775600` | Repository revision only. No API changes in R1 |
 
 The R2.2 visual reference digest and the selected asset origins are in the contract and kit manifests. No private capture photos, runtime credentials or Android source code were imported.
+
+## iOS R2.0 architecture review inputs · 2026-12-29
+
+Reference refresh for [the R2.0 contract](ios-r2/CONTRACT.md). Keep the previous R1 and model/API provenance intact. Production source and release admission are unchanged by this documentation update.
+
+| Reference | Verified commit | Scope |
+|---|---|---|
+| pan277942135/Yujian_App_iOS main before R2.0 documentation | `c1abfc120109dbc270426c6070057184ec882e69` | R1 and R1.6 handoff materials |
+| pan277942135/Yujian_App_iOS PR #1 head | `fce5e2f3a2ff3432161653af63214cf71c5ae39b` | Review candidate only. Common ancestor at review time was `ee948fa794ff6073a117d1614774298ef7e8e8aa` |
+| pan277942135/Yujian_App_Aistudio main | `f177361236e1d5aef5ee0c42e2dcb2b6483ba168` | Read-only comparison from R1's `3550a8741aec86a067c2a61f9a8d71fbfdd72f36`. Two additional commits affect capture/result flow, tests and records. The frozen home assets remain pinned to R1. |
+| pan277942135/Yujian main | `84f875ab77c097409e5c4b33fc1dba382d775600` | R1 reference unchanged, no API migration |
+
+The active local R1.6 revision, working changes and official preview inputs must be measured inside the original session before implementation. The encrypted visual kit is reference material. Recheck all upstream heads and record deltas at execution.
