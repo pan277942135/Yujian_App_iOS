@@ -2,8 +2,26 @@
 """Extract the verified development kit outside the repo. Never applies source changes."""
 import argparse,hashlib,io,os,stat,subprocess,sys,tempfile,zipfile
 from pathlib import Path
+
+def protected_git(parent):
+    # Some Cloud roots have an ordinary empty .git placeholder. Never follow a link.
+    import stat
+    marker=parent/'.git'
+    try:
+        mode=marker.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    if not stat.S_ISDIR(mode):
+        return True
+    try:
+        return next(marker.iterdir(),None) is not None
+    except OSError:
+        return True
+
 HERE=Path(__file__).resolve().parent
-DIGEST='202ded3f8c2c73128c65abfa95151dcc1d7df93b43d653c127c014d63526a0b5'
+DIGEST='5442ab1a68b88c8ef2f2a76b7de2a0eb9f3152d28f568d6d4f9cf842889498b7'
 NAME='Yujian_iOS_R2_0_Kit.zip'
 def require(ok,msg):
     if not ok:raise SystemExit('BLOCKED '+msg)
@@ -38,7 +56,7 @@ def main():
         require(z.read('R20/CONTRACT.md')==(HERE/'CONTRACT.md').read_bytes(),'wrong contract')
         if (HERE/'README.md').is_file():require(z.read('R20/GUIDE.md')==(HERE/'README.md').read_bytes(),'wrong guide')
         work=Path(tempfile.mkdtemp(prefix='YJ-R20-',dir='/tmp'))
-        require(not any((d/'.git').exists() for d in work.parents),'temporary directory belongs to Git')
+        require(not any(protected_git(d) for d in work.parents),'temporary directory belongs to Git')
         z.extractall(work)
     kit=work/'R20'
     tools=kit/'tools'
