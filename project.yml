@@ -78,3 +78,12 @@ schemes:
       targets:
         - YujianAppTests
         - YujianAppUITests
+  YujianReleaseAdmission:
+    build:
+      targets:
+        YujianApp: all
+        YujianAppUITests: [test]
+    test:
+      config: Release
+      targets:
+        - YujianAppUITests

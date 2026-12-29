@@ -130,9 +130,13 @@ jobs:
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
       - name: Validate ordinary ImageIO independently on a clean simulator
         if: ${{ !cancelled() && (steps.controlled.outcome == 'success' || steps.controlled.outcome == 'failure') }}
+        id: ordinary
         env:
           YUJIAN_DECODER_GROUP: ordinary
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts/ordinary" "$RUNNER_TEMP/yujian-ordinary"
+      - name: Verify Release recognition admission without the parity overlay
+        if: ${{ !cancelled() && (steps.ordinary.outcome == 'success' || steps.ordinary.outcome == 'failure') }}
+        run: bash scripts/ios_release_admission.sh "$GITHUB_WORKSPACE/artifacts/release" "$RUNNER_TEMP/yujian-ordinary"
       - name: Save build evidence
         if: always()
         uses: actions/upload-artifact@v4
