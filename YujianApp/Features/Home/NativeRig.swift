@@ -1,3 +1,4 @@
+import os
 import UIKit
 import SwiftUI
 
@@ -63,8 +64,16 @@ struct RigFrame:View {
                 .onChange(of:tick.date) { _,_ in
                     let now=ProcessInfo.processInfo.systemUptime*1000
                     guard gate.signature==sig,ticket != nil else {tau=770;return}
-                    tau=GoldMotion.next(tau,now-last)
-                    last=now
+                    // Keep elapsed time across sampled boundaries. Protect a skipped phase only on a long frame.
+                    let elapsed = max(0, now - last)
+                    let target = min(770, tau + elapsed)
+                    let sample = GoldFrameClock.sample(tau, interval: elapsed)
+                    if sample < target {
+                        os_signpost(.event, log: CatchMetrics.log, name: "GoldLongFrame",
+                                    "interval_ms=%f extension_ms=%f", elapsed, target - sample)
+                    }
+                    tau = sample
+                    last = now
                 }
         }
         .overlay {

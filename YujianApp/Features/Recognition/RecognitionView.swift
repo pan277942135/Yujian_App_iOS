@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -21,7 +22,11 @@ struct RecognitionView: View {
     @State private var runtimeErrorMessage: String?
     @State private var isRunningRecognition = false
     @State private var recognitionResult: NativeRecognitionResult?
-    @State private var recognitionRuntime: NativeFishRecognitionRuntime?
+    @Environment(\.scenePhase) private var scene
+    @AppStorage("yujian.account.username") private var account = ""
+    @State private var loading: Task<Void, Never>?
+    @State private var preparing: Task<Void, Never>?
+    @State private var visionTask: Task<Void, Never>?
     @State private var activeRecognitionAttemptID: UUID?
     @State private var recognitionTask: Task<Void, Never>?
     @State private var recordedResultAppearances: Set<UUID> = []
@@ -53,7 +58,7 @@ struct RecognitionView: View {
 
                     VStack(spacing: 12) {
                         Button {
-                            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            if CameraCapture.available {
                                 showCamera = true
                             } else {
                                 showCameraUnavailable = true
@@ -151,7 +156,7 @@ struct RecognitionView: View {
                     selectedItem=nil
                     showLibrary=true
                 case .camera(let start):
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    if CameraCapture.available {
                         cameraStarted=start
                         showCamera=true
                     } else {
@@ -168,11 +173,12 @@ struct RecognitionView: View {
             .onChange(of: selectedItem) { _, item in
                 guard let item else { return }
                 fromHome=false
+                selectedItem = nil
                 cancelRecognition()
                 let startedAt = RecognitionTimepoint.now
                 let loadAttemptID = UUID()
                 photoLoadAttemptID = loadAttemptID
-                Task { await loadPhoto(from: item, loadAttemptID: loadAttemptID, startedAt: startedAt) }
+                loading = Task { await loadPhoto(from: item, loadAttemptID: loadAttemptID, startedAt: startedAt) }
             }
             .fullScreenCover(isPresented: $showCamera, onDismiss:{
                 cameraStarted=nil
@@ -202,7 +208,7 @@ struct RecognitionView: View {
             .alert("相机不可用", isPresented: $showCameraUnavailable) {
                 Button("知道了", role: .cancel) {if fromHome {fromHome=false;selectedTab = .home}}
             } message: {
-                Text("请在支持相机的 iPhone 上拍摄，或从相册选择照片。")
+                Text("请在系统设置中检查相机权限，或从相册选择照片。")
             }
             .alert("无法读取照片", isPresented: errorAlertPresented) {
                 Button("知道了", role: .cancel) { errorMessage = nil }
@@ -227,7 +233,28 @@ struct RecognitionView: View {
                     evidenceExportMessage = "Evidence 导出未完成。请重试并选择一个可写入的位置。"
                 }
             }
-            .onDisappear(perform: cancelRecognition)
+            .onChange(of: selectedTab) { _, tab in
+                if tab != .recognition { cancelRecognition() }
+            }
+            .onChange(of: scene) { _, phase in
+                if phase == .background { cancelRecognition() }
+            }
+            .onChange(of: account) { _, _ in
+                cancelRecognition()
+                showCamera = false
+                showLibrary = false
+                showEvidenceExporter = false
+                evidenceDocument = RecognitionEvidenceDocument(data: Data())
+                evidenceExportMessage = nil
+                showCatchForm = false
+                selectedPhoto = nil
+                selectedItem = nil
+                recognitionResult = nil
+                lastEvidenceContext = nil
+            }
+            .onDisappear {
+                if !showCamera && !showCatchForm && !showLibrary { cancelRecognition() }
+            }
             .onAppear(perform: loadUITestFixtureIfRequested)
         }
     }
@@ -241,7 +268,7 @@ struct RecognitionView: View {
 
     private func selectedPhotoCard(_ photo: PhotoDraft) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            PhotoPreview(data: photo.data)
+            CatchImage(data: photo.data, digest: photo.imageSHA256)
                 .frame(maxWidth: .infinity)
                 .frame(height: 340)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
@@ -263,6 +290,7 @@ struct RecognitionView: View {
 
     @MainActor
     private func loadPhoto(from item: PhotosPickerItem, loadAttemptID: UUID, startedAt: RecognitionTimepoint) async {
+        guard !Task.isCancelled, photoLoadAttemptID == loadAttemptID else { return }
         isLoadingPhoto = true
         defer {
             if photoLoadAttemptID == loadAttemptID {
@@ -289,11 +317,10 @@ struct RecognitionView: View {
         let preparationAttemptID = UUID()
         photoLoadAttemptID = preparationAttemptID
         isLoadingPhoto = true
-        Task {
-            let photo = await Task.detached(priority: .utility) {
-                PhotoDraft(data: data)
-            }.value
-            guard photoLoadAttemptID == preparationAttemptID else { return }
+        preparing = Task {
+            guard !Task.isCancelled else { return }
+            let photo = await PhotoPreparation.shared.prepare(data)
+            guard let photo, !Task.isCancelled, photoLoadAttemptID == preparationAttemptID else { return }
             let preparedAt = RecognitionTimepoint.now
             selectedPhoto = photo
             photoLoadAttemptID = nil
@@ -343,15 +370,23 @@ struct RecognitionView: View {
     }
 
     private func cancelRecognition() {
-        recognitionTask?.cancel()
-        recognitionTask = nil
         activeRecognitionAttemptID = nil
+        photoLoadAttemptID = nil
+        isLoadingPhoto = false
+        loading?.cancel()
+        preparing?.cancel()
+        visionTask?.cancel()
+        recognitionTask?.cancel()
+        loading = nil
+        preparing = nil
+        visionTask = nil
+        recognitionTask = nil
         isRunningRecognition = false
     }
 
     private func loadUITestFixtureIfRequested() {
         guard !didLoadUITestFixture,
-              ProcessInfo.processInfo.arguments.contains("--recognition-test-fixture")
+              RecognitionAdmission.requested("--recognition-test-fixture")
         else { return }
         didLoadUITestFixture = true
         guard let encoded = ProcessInfo.processInfo.environment["YUJIAN_TEST_IMAGE_BASE64"],
@@ -459,9 +494,10 @@ struct RecognitionView: View {
                 result: recognitionResult,
                 failureCode: lastFailureCode
             )
+            guard lastEvidenceContext?.attemptID == context.attemptID else { return }
             evidenceDocument = export.document
             evidenceFilename = export.filename
-            if ProcessInfo.processInfo.arguments.contains("--recognition-test-export-evidence") {
+            if RecognitionAdmission.requested("--recognition-test-export-evidence") {
                 _ = try RecognitionEvidenceExporter.persistForUITest(
                     export.document,
                     filename: export.filename
@@ -471,12 +507,13 @@ struct RecognitionView: View {
                 showEvidenceExporter = true
             }
         } catch {
+            guard lastEvidenceContext?.attemptID == context.attemptID else { return }
             evidenceExportMessage = "当前识别尝试的诊断记录不完整，暂时无法导出。"
         }
     }
 
     private func startRecognition(for photo: PhotoDraft, attemptID: UUID) {
-        cancelRecognition()
+        guard !Task.isCancelled, selectedPhoto?.id == photo.id else { return }
         activeRecognitionAttemptID = attemptID
         recognitionTask = Task { await runRecognition(for: photo, attemptID: attemptID) }
     }
@@ -515,11 +552,8 @@ struct RecognitionView: View {
                 startedAt: attemptStartedAt,
                 endedAt: RecognitionTimepoint.now
             )
-            if recognitionRuntime == nil {
-                recognitionRuntime = try await Task.detached(priority: .userInitiated) {
-                    try NativeFishRecognitionRuntime()
-                }.value
-            }
+            try Task.checkCancellation()
+            let recognitionRuntime = try await RuntimePool.acquire()
             await RecognitionDiagnostics.recordMemory(context: timingContext, phase: "runtime_initialized")
             try Task.checkCancellation()
             let input = RecognitionPhoto(
@@ -532,13 +566,11 @@ struct RecognitionView: View {
                 attemptID: attemptID,
                 photo: input
             )
-            guard let recognitionRuntime else { return }
             let result = try await recognitionRuntime.recognize(attempt: attempt)
             guard !Task.isCancelled,
                   activeRecognitionAttemptID == attemptID,
                   selectedPhoto?.id == photo.id
             else {
-                lastFailureCode = "USER_CANCELLED"
                 await RecognitionDiagnostics.record(
                     context: timingContext,
                     modelVersion: "NATIVE_PIPELINE",
@@ -560,9 +592,10 @@ struct RecognitionView: View {
                 endedAt: RecognitionTimepoint.now
             )
             await RecognitionDiagnostics.recordMemory(context: result.timingContext, phase: "result_data_ready")
+            guard !Task.isCancelled, activeRecognitionAttemptID == attemptID, selectedPhoto?.id == photo.id else { return }
             #if compiler(>=6.2)
-            if ProcessInfo.processInfo.arguments.contains("--vision-seedbox-poc") {
-                Task { await runVisionSeedBoxPOC(photo: photo, result: result) }
+            if RecognitionAdmission.requested("--vision-seedbox-poc") {
+                visionTask = Task { await runVisionSeedBoxPOC(photo: photo, result: result) }
             }
             #endif
             let attemptEndedAt = RecognitionTimepoint.now
@@ -573,12 +606,12 @@ struct RecognitionView: View {
                 startedAt: attemptStartedAt,
                 endedAt: attemptEndedAt
             )
+            guard !Task.isCancelled, activeRecognitionAttemptID == attemptID, selectedPhoto?.id == photo.id else { return }
             if !result.predictions.isEmpty {
                 showCatchForm = true
             }
         } catch {
             if Task.isCancelled || error is CancellationError {
-                lastFailureCode = "USER_CANCELLED"
                 await RecognitionDiagnostics.record(
                     context: timingContext,
                     modelVersion: "NATIVE_PIPELINE",
@@ -601,6 +634,7 @@ struct RecognitionView: View {
                     failureReason: .inferenceFailed
                 )
                 await RecognitionDiagnostics.recordMemory(context: timingContext, phase: "attempt_failed")
+                guard !Task.isCancelled, activeRecognitionAttemptID == attemptID, selectedPhoto?.id == photo.id else { return }
                 runtimeErrorMessage = error.localizedDescription
             }
         }
@@ -631,7 +665,7 @@ struct RecognitionView: View {
             }
             summary = "UNAVAILABLE_ON_CURRENT_SIMULATOR_OS"
         }
-        guard selectedPhoto?.id == photo.id,
+        guard !Task.isCancelled, selectedPhoto?.id == photo.id,
               recognitionResult?.timingContext.attemptID == result.timingContext.attemptID
         else { return }
         visionPOCSummary = summary
@@ -692,11 +726,23 @@ private struct CameraImagePicker: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) { }
 
+    static func dismantleUIViewController(_ uiViewController: UIImagePickerController, coordinator: Coordinator) {
+        coordinator.stop()
+        uiViewController.delegate = nil
+    }
+
     @MainActor
     final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
         private let parent: CameraImagePicker
         var host:UIViewController?
         var busy=false
+        private var reading: Task<Void, Never>?
+        private var closed = false
+        func stop() {
+            closed = true
+            reading?.cancel()
+            reading = nil
+        }
 
         init(parent: CameraImagePicker) {
             self.parent = parent
@@ -706,42 +752,63 @@ private struct CameraImagePicker: UIViewControllerRepresentable {
             _ picker: UIImagePickerController,
             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
-            defer { parent.isPresented = false }
-
-            if let imageURL = info[.imageURL] as? URL,
-               let originalData = try? Data(contentsOf: imageURL) {
-                parent.onImagePicked(originalData)
-                return
+            guard !closed, reading == nil else { return }
+            // Keep the open descriptor alive even if the picker unlinks its temporary URL.
+            let handle = (info[.imageURL] as? URL).flatMap { try? FileHandle(forReadingFrom: $0) }
+            let fallback = info[.originalImage] as? UIImage
+            reading = Task { [weak self] in
+                let data = await CameraCapture.shared.read(handle, fallback: fallback)
+                guard let self, !self.closed, !Task.isCancelled, self.parent.isPresented else { return }
+                self.closed = true
+                if let data { self.parent.onImagePicked(data) }
+                else { self.parent.onFailure("相机没有返回可用照片，请重试。") }
+                self.parent.isPresented = false
             }
-
-            if let image = info[.originalImage] as? UIImage,
-               let jpegData = image.jpegData(compressionQuality: 0.96) {
-                parent.onImagePicked(jpegData)
-                return
-            }
-
-            parent.onFailure("相机没有返回可用照片，请重试。")
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            stop()
             parent.isPresented = false
         }
     }
 }
 
-struct PhotoPreview: View {
-    let data: Data
-
-    var body: some View {
-        Group {
-            if let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-            } else {
-                ContentUnavailableView("图片无法预览", systemImage: "photo")
-            }
+@MainActor
+private enum RuntimePool {
+    private static var pending: Task<NativeFishRecognitionRuntime, Error>?
+    static func acquire() async throws -> NativeFishRecognitionRuntime {
+        if let pending { return try await pending.value }
+        let task = Task.detached(priority: .userInitiated) {
+            try CatchMetrics.measure("RuntimeInit") { try NativeFishRecognitionRuntime() }
         }
-        .background(AppPalette.deepLake.opacity(0.04))
+        pending = task
+        do { return try await task.value }
+        catch { pending = nil; throw error }
+    }
+}
+
+private actor CameraCapture {
+    static let shared = CameraCapture()
+
+    @MainActor static var available: Bool {
+        let permission = AVCaptureDevice.authorizationStatus(for: .video)
+        return permission != .denied && permission != .restricted
+            && UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+
+    func read(_ handle: FileHandle?, fallback: UIImage?) -> Data? {
+        defer { try? handle?.close() }
+        return CatchMetrics.measure("CameraRead") {
+            if let handle, let data = try? handle.readToEnd(), !data.isEmpty { return data }
+            return fallback?.jpegData(compressionQuality: 0.96)
+        }
+    }
+}
+
+private actor PhotoPreparation {
+    static let shared = PhotoPreparation()
+    func prepare(_ data: Data) -> PhotoDraft? {
+        guard !Task.isCancelled else { return nil }
+        return CatchMetrics.measure("PreparePhoto") { PhotoDraft(data: data) }
     }
 }

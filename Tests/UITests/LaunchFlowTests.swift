@@ -119,7 +119,7 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertTrue(speciesPicker.waitForExistence(timeout: 10))
         speciesPicker.tap()
         let alternateOption = app.buttons.matching(
-            NSPredicate(format: "label IN %@", correctionCandidates)
+            NSPredicate(format: "identifier BEGINSWITH %@ AND label IN %@", "catch-species-option-", correctionCandidates)
         ).firstMatch
         XCTAssertTrue(alternateOption.waitForExistence(timeout: 10), "No alternate species option was exposed by the picker.")
         let alternateSpeciesName = alternateOption.label

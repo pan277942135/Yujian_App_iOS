@@ -72,3 +72,7 @@ Reference refresh for [the R2.0 contract](ios-r2/CONTRACT.md). Keep the previous
 | pan277942135/Yujian main | `84f875ab77c097409e5c4b33fc1dba382d775600` | R1 reference unchanged, no API migration |
 
 The active local R1.6 revision, working changes and official preview inputs must be measured inside the original session before implementation. The encrypted visual kit is reference material. Recheck all upstream heads and record deltas at execution.
+
+### Local R2 integration
+
+Contract df386534b8ccf37f93de2b103006cd9b8efdce73. Reviewed main df386534b8ccf37f93de2b103006cd9b8efdce73 with unchanged application sources. R1.6f input tree b13b63334fa598c5ee203f5aeea49fd13420e615 on 5f80b73. Adapted PR #1 confirmation controls and admission parsing. PR JPEG bridge, new native dependencies and experimental foreground diagnostics remain isolated pending architecture, license and parity checks. Existing model pins and notices apply.

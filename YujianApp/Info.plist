@@ -23,7 +23,7 @@
 	<key>YUJIAN_FISH_KNOWLEDGE_BASE_URL</key>
 	<string>https://81.71.1.11</string>
 	<key>YUJIAN_RECOGNITION_CANDIDATE_ADMISSION</key>
-	<false/>
+	<string>$(YUJIAN_RECOGNITION_CANDIDATE_ADMISSION)</string>
 	<key>YUJIAN_SOURCE_SHA</key>
 	<string>$(YUJIAN_SOURCE_SHA)</string>
 	<key>UILaunchScreen</key>

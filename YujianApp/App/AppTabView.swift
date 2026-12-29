@@ -35,6 +35,7 @@ struct AppTabView: View {
                             .accessibilityHidden(true)
                     }
                 }
+                .allowsHitTesting(false)
                 .task(id:transition.started) {
                     try? await Task.sleep(for:.milliseconds(540))
                     if !Task.isCancelled,self.transition?.started==transition.started {self.transition=nil}

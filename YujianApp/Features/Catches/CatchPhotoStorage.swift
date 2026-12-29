@@ -1,3 +1,5 @@
+import CryptoKit
+import ImageIO
 import Foundation
 
 enum CatchPhotoStorage {
@@ -15,7 +17,22 @@ enum CatchPhotoStorage {
         }
     }
 
-    static func save(_ data: Data, clientRecordID: String) throws -> String {
+    static func verify(_ url: URL, digest: String) throws -> Data {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        guard !data.isEmpty,
+              SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetStatus(source) == .statusComplete,
+              CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 64,
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) != nil else { throw CocoaError(.fileReadCorruptFile) }
+        return data
+    }
+
+    static func save(_ data: Data, clientRecordID: String, digest: String) throws -> String {
+        guard UUID(uuidString: clientRecordID) != nil else { throw StorageError.unsafeFileName }
         guard let root = FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
@@ -28,13 +45,15 @@ enum CatchPhotoStorage {
 
         let fileName = "\(clientRecordID).image"
         let fileURL = directory.appendingPathComponent(fileName, isDirectory: false)
-        try data.write(to: fileURL, options: .atomic)
+        try ExclusivePhoto.publish(data, to: fileURL) { url in
+            _ = try verify(url, digest: digest)
+        }
         return fileName
     }
 
     static func fileURL(for fileName: String?) -> URL? {
         guard let fileName,
-              !fileName.isEmpty,
+              fileName.hasSuffix(".image"), fileName.count > 6,
               URL(fileURLWithPath: fileName).lastPathComponent == fileName,
               let root = FileManager.default.urls(
                 for: .applicationSupportDirectory,

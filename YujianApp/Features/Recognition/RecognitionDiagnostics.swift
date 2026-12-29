@@ -136,7 +136,7 @@ enum RecognitionDiagnostics {
         tensorData: Data
     ) {
 #if DEBUG
-        guard ProcessInfo.processInfo.arguments.contains("--recognition-test-export-evidence"),
+        guard RecognitionAdmission.requested("--recognition-test-export-evidence"),
               tensorName.utf8.allSatisfy({
                   (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45
               })

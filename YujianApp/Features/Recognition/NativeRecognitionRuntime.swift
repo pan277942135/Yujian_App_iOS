@@ -260,7 +260,7 @@ actor NativeFishRecognitionRuntime {
         context: RecognitionTimingContext,
         reason: RecognitionFailureReason
     ) async {
-        let visionPOCRequested = ProcessInfo.processInfo.arguments.contains("--vision-seedbox-poc")
+        let visionPOCRequested = RecognitionAdmission.requested("--vision-seedbox-poc")
         let notRunStages: [RecognitionStage]
         if visionPOCRequested {
             notRunStages = [.fishPathBuild, .fishPathRender]

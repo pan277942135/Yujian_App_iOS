@@ -76,6 +76,14 @@ struct CatchRemoteSyncView: View {
                 }
             }
             .task { await restoreSessionAndLoadSpecies() }
+            .task(id: record.imageFileName) {
+                let file = record.imageFileName
+                let available = await Task.detached {
+                    guard let url = CatchPhotoStorage.fileURL(for: file) else { return false }
+                    return FileManager.default.fileExists(atPath: url.path)
+                }.value
+                if !Task.isCancelled { hasLocalPhoto = available }
+            }
             .alert("同步未完成", isPresented: errorAlertPresented) {
                 Button("知道了", role: .cancel) { errorMessage = nil }
             } message: {
@@ -151,10 +159,7 @@ struct CatchRemoteSyncView: View {
         }
     }
 
-    private var hasLocalPhoto: Bool {
-        guard let url = CatchPhotoStorage.fileURL(for: record.imageFileName) else { return false }
-        return FileManager.default.fileExists(atPath: url.path)
-    }
+    @State private var hasLocalPhoto = false
 
     private var canSync: Bool {
         accessToken != nil && !selectedSpeciesID.isEmpty && hasLocalPhoto && record.serverCatchID == nil && !isWorking
@@ -283,14 +288,33 @@ struct CatchRemoteSyncView: View {
         notice = nil
         defer { isWorking = false }
 
+        let owner = savedUsername
+        let id = record.clientRecordID
+        let digest = record.imageSHA256
+        let revision = record.savedAt
+        let key = record.speciesKey
+        let file = record.imageFileName
+        func current(_ context: ModelContext) throws -> SavedFishCatch {
+            guard !Task.isCancelled, !owner.isEmpty, savedUsername == owner,
+                  self.accessToken == accessToken, try AccountTokenKeychain.load() == accessToken,
+                  let row = try SavedFishCatch.lookup(id, in: context),
+                  row.savedAt == revision, row.imageSHA256 == digest, row.imageFileName == file,
+                  row.speciesKey == key, row.serverCatchID == nil else { throw CancellationError() }
+            return row
+        }
         var serverRecord: RemoteCatchRecord?
         do {
-            let photoData = try Data(contentsOf: imageURL)
-            guard let image = UIImage(data: photoData),
-                  let jpeg = image.jpegData(compressionQuality: 0.9)
-            else {
-                throw YujianAPIError.invalidLocalPhoto
-            }
+            let jpeg = try await Task.detached(priority: .utility) {
+                guard let digest else { throw YujianAPIError.invalidLocalPhoto }
+                let photoData = try CatchPhotoStorage.verify(imageURL, digest: digest)
+                guard let image = UIImage(data: photoData),
+                      let jpeg = image.jpegData(compressionQuality: 0.9)
+                else { throw YujianAPIError.invalidLocalPhoto }
+                return jpeg
+            }.value
+            let container = modelContext.container
+            let source = ModelContext(container)
+            let record = try current(source)
             let payload = CatchSyncPayload(
                 clientRecordID: record.clientRecordID,
                 confidence: record.confidence,
@@ -309,12 +333,15 @@ struct CatchRemoteSyncView: View {
             )
             serverRecord = synced
 
-            record.speciesID = synced.speciesID
-            record.serverCatchID = synced.id
-            try modelContext.save()
+            let transaction = ModelContext(container)
+            transaction.autosaveEnabled = false
+            let target = try current(transaction)
+            target.speciesID = synced.speciesID
+            target.serverCatchID = synced.id
+            try transaction.save()
 
-            let localRecords = try modelContext.fetch(FetchDescriptor<SavedFishCatch>())
-            guard let saved = localRecords.first(where: { $0.clientRecordID == record.clientRecordID }),
+            let check = ModelContext(container)
+            guard let saved = try SavedFishCatch.lookup(id, in: check),
                   saved.speciesID == synced.speciesID,
                   saved.serverCatchID == synced.id,
                   saved.speciesKey == record.speciesKey,
@@ -328,10 +355,9 @@ struct CatchRemoteSyncView: View {
             showSuccess = true
         } catch {
             if serverRecord != nil {
-                modelContext.rollback()
                 errorMessage = "服务端已确认记录，但本机同步标记未能回读。再次重试会先按客户端记录 ID 核对服务端。"
             } else {
-                errorMessage = userMessage(for: error)
+                errorMessage = error is CancellationError ? "账号或本地记录已改变，请重新确认。" : userMessage(for: error)
             }
         }
     }

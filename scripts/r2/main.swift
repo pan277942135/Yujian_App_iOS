@@ -1,0 +1,120 @@
+import Foundation
+
+let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+#if DEBUG
+precondition(RecognitionAdmission.isEnabled)
+#else
+precondition(!RecognitionAdmission.isEnabled)
+#endif
+print("candidate admission", RecognitionAdmission.isEnabled)
+var gold = "tau,t,head,tail,gain,slide\n"
+for i in 0...770 {
+    let g = GoldMotion(Double(i))
+    gold += "\(i),\(i+440),\(g.head),\(g.tail),\(g.gain),\(g.slide)\n"
+}
+var shutter = "t,scene,scale,r1,a1,r2,a2\n"
+for i in 0...540 {
+    for camera in [false, true] {
+        let w = Pulse(Double(i), camera: camera)
+        let scene = camera ? "camera" : "home"
+        shutter += "\(i),\(scene),\(w.scale),\(w.r1),\(w.a1),\(w.r2),\(w.a2)\n"
+    }
+}
+try gold.write(to: output.appendingPathComponent("gold.csv"), atomically: true, encoding: .utf8)
+try shutter.write(to: output.appendingPathComponent("shutter.csv"), atomically: true, encoding: .utf8)
+for width in 799...801 {
+    let p = PhotoPlan(n: 1000, cover: Double(width), anchor: 500, bins: Array(repeating: 1, count: 1000))
+    precondition(p.full == (width >= 800))
+    print("projection", width, p.full)
+}
+var gate = PresentationGate()
+let a = gate.begin("A")
+gate.visible("A", a, 0)
+for t in 119...121 {
+    precondition(gate.accepts("A", a, Double(t)) == (t <= 120))
+    print("gate", t, gate.accepts("A", a, Double(t)))
+}
+let b = gate.begin("B")
+gate.visible("A", a, 121)
+precondition(!gate.accepts("B", b, 121))
+let a2 = gate.begin("A")
+gate.visible("A", a2, 140)
+precondition(!gate.accepts("A", a, 140) && gate.accepts("A", a2, 140))
+gate.cancel()
+precondition(!gate.accepts("A", a2, 140))
+print("A B A cancellation ok")
+for rates in [[30], [60], [120], [30, 120, 60]] {
+    var wall = 0.0, tau = 0.0, legacy = 0.0
+    var index = 0
+    while tau < 770 {
+        let dt = 1000.0 / Double(rates[index % rates.count])
+        tau = GoldFrameClock.sample(tau, interval: dt)
+        wall += dt
+        precondition(abs(min(770, wall) - tau) < 0.0001)
+        index += 1
+    }
+    var ticks = 0
+    while legacy < 770 {
+        legacy = GoldMotion.next(legacy, 1000.0 / Double(rates[ticks % rates.count]))
+        ticks += 1
+    }
+    print("synthetic Hz", rates, "prior ticks", ticks, "new ticks", index, "wall ms", wall)
+}
+precondition(GoldFrameClock.sample(110, interval: 300) == 120)
+precondition(GoldFrameClock.sample(400, interval: 300) == 418)
+print("long-frame boundaries ok")
+
+func testPublication() throws {
+    let fm = FileManager.default
+    let root = output.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+    let url = root.appendingPathComponent("intent.image")
+    let bytes = Data([1, 2, 3])
+    func validate(_ file: URL) throws {
+        guard try Data(contentsOf: file) == bytes else { throw CocoaError(.fileReadCorruptFile) }
+    }
+    do {
+        try ExclusivePhoto.publish(Data(), to: url, verify: validate)
+        fatalError("accepted empty bytes")
+    } catch { precondition(!fm.fileExists(atPath: url.path)) }
+    try ExclusivePhoto.publish(bytes, to: url, verify: validate)
+    // Simulate loss of the response after publication and retry with the same ID.
+    try ExclusivePhoto.publish(bytes, to: url, verify: validate)
+    do {
+        try ExclusivePhoto.publish(Data([4]), to: url) { file in
+            guard try Data(contentsOf: file) == Data([4]) else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        fatalError("replaced file")
+    } catch { try validate(url) }
+    let competing = root.appendingPathComponent("race.image")
+    do {
+        try ExclusivePhoto.publish(bytes, to: competing) { _ in
+            try Data([4]).write(to: competing, options: .withoutOverwriting)
+        }
+        fatalError("replaced concurrent writer")
+    } catch {
+        let actual = try Data(contentsOf: competing)
+        precondition(actual == Data([4]))
+    }
+    let entries = try fm.contentsOfDirectory(atPath: root.path)
+    precondition(entries.count == 2)
+    print("exclusive publication: empty rejected, retry, conflict, competing writer, cleanup ok")
+}
+try testPublication()
+
+func submission(_ name: String, _ digest: String?, manual: Bool = false) -> CatchSubmission {
+    CatchSubmission(clientRecordID: "A", speciesKey: name, speciesName: name, confidence: 0.7,
+                    modelVersion: "fixture", predictedSpeciesKey: "test", predictedSpeciesName: "test",
+                    predictedConfidence: 0.7, predictedClassIndex: 1, capturedAt: Date(timeIntervalSince1970: 0),
+                    lengthCentimeters: nil, weightKilograms: nil, location: nil, story: nil,
+                    imageFileName: digest == nil ? nil : "A.image", imageSHA256: digest,
+                    entrySource: manual ? "manual" : "recognition_candidate")
+}
+let corrected = submission("corrected", "photo1")
+precondition(submission("initial", "photo1").sameAttempt(as: corrected))
+precondition(!submission("initial", "photo2").sameAttempt(as: corrected))
+let manual = submission("first", nil, manual: true)
+precondition(manual.sameAttempt(as: manual))
+precondition(!submission("other", nil, manual: true).sameAttempt(as: manual))
+print("same-attempt correction, mismatched photo, manual no-photo retry and conflict ok")

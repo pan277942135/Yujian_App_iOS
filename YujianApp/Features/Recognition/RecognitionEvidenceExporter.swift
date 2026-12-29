@@ -25,7 +25,7 @@ struct RecognitionEvidenceDocument: FileDocument {
 
 enum RecognitionEvidenceExporter {
     static func persistForUITest(_ document: RecognitionEvidenceDocument, filename: String) throws -> URL {
-        guard ProcessInfo.processInfo.arguments.contains("--recognition-test-export-evidence") else {
+        guard RecognitionAdmission.requested("--recognition-test-export-evidence") else {
             throw EvidenceDataError.timingUnavailable
         }
         let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

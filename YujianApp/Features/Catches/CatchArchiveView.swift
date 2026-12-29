@@ -23,6 +23,7 @@ struct CatchArchiveView: View {
     }
 
     var body: some View {
+        let matches = filteredCatches
         NavigationStack {
             Group {
                 if catches.isEmpty {
@@ -31,10 +32,10 @@ struct CatchArchiveView: View {
                         systemImage: "book.closed",
                         description: Text("拍下鱼获后可以记录鱼种、时间和钓获信息。")
                     )
-                } else if filteredCatches.isEmpty {
+                } else if matches.isEmpty {
                     ContentUnavailableView.search(text: searchText)
                 } else {
-                    List(filteredCatches) { record in
+                    List(matches) { record in
                         NavigationLink {
                             CatchDetailView(record: record)
                         } label: {
@@ -107,14 +108,15 @@ struct CatchArchiveView: View {
 
     private func deletePendingCatch() {
         guard let record = catchPendingDeletion else { return }
-        modelContext.delete(record)
-        do {
-            try modelContext.save()
-            CatchPhotoStorage.remove(fileName: record.imageFileName)
-            catchPendingDeletion = nil
-        } catch {
-            modelContext.rollback()
-            deletionError = "本机存储未确认删除。请检查存储空间后重试。"
+        let id = record.clientRecordID
+        catchPendingDeletion = nil
+        Task {
+            do {
+                try await CatchWriter.shared.delete(id, in: modelContext.container)
+                await HomeImageCache.shared.purge()
+            } catch {
+                deletionError = "本机存储未确认删除。请检查存储空间后重试。"
+            }
         }
     }
 }
@@ -124,7 +126,7 @@ private struct CatchArchiveRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            CatchPhotoThumbnail(fileName: record.imageFileName)
+            CatchImage(file: record.imageFileName, digest: record.imageSHA256, thumbnail: true)
                 .frame(width: 68, height: 68)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
 
@@ -144,28 +146,5 @@ private struct CatchArchiveRow: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 5)
-    }
-}
-
-struct CatchPhotoThumbnail: View {
-    let fileName: String?
-
-    var body: some View {
-        Group {
-            if let url = CatchPhotoStorage.fileURL(for: fileName),
-               let image = UIImage(contentsOfFile: url.path) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                ZStack {
-                    AppPalette.deepLake.opacity(0.08)
-                    Image(systemName: "fish.fill")
-                        .font(.title2)
-                        .foregroundStyle(AppPalette.deepLake.opacity(0.7))
-                }
-            }
-        }
-        .background(AppPalette.deepLake.opacity(0.06))
     }
 }

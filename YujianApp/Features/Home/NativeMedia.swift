@@ -22,6 +22,7 @@ private struct OriginalAsset: View {
 
 struct NativeWater: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     let key:String
@@ -36,13 +37,15 @@ struct NativeWater: View {
                 // Each crest displaces at most 0.168 radius at unit gain.
                 // Add a point for the interpolation footprint.
                 let margin = ceil(CGFloat(r) * 0.168 * CGFloat(abs(lens.a1)+abs(lens.a2))) + 1
-                let bubbles = key=="aqua" && !reduced && !lowPower
+                let bubbles = key=="aqua" && !reduced && !lowPower && !hot
                 let source = bubbles ? "clean":key
                 OriginalAsset(key:source).id(source).scaledToFill().frame(width:w,height:h).clipped()
-                    .overlay { if key == "lake" || bubbles { Ambience(lake:key=="lake",economy:lowPower) } }
+                    .overlay { if key == "lake" || bubbles { Ambience(lake:key=="lake",economy:lowPower || hot) } }
                     .layerEffect(ShaderLibrary.waterLens(.float2(Float(w),Float(h)), .float2(Float(w/2),y),.float(r),
                         .float4(Float(lens.r1),Float(lens.a1),Float(lens.r2),Float(lens.a2))),
                         maxSampleOffset:CGSize(width:margin,height:margin),isEnabled:r>0 && (lens.a1>0 || lens.a2>0) && state.wave>0 && state.wave<540 && !state.reduce && state.optics)
+            }.onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
+                hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
             }.onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             }

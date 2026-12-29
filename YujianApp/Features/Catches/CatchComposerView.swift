@@ -9,6 +9,7 @@ struct CatchComposerView: View {
     let photo: PhotoDraft?
     let recognition: NativeRecognitionResult?
 
+    @State private var showOptions = false
     @State private var species: [ModelSpecies] = []
     @State private var selectedSpeciesKey = ""
     @State private var capturedAt: Date
@@ -19,6 +20,8 @@ struct CatchComposerView: View {
     @State private var speciesLoadError: String?
     @State private var saveError: String?
     @State private var saveConfirmation: String?
+    @State private var manualID = UUID().uuidString.lowercased()
+    @AppStorage("yujian.lastVerifiedCatch") private var verifiedID = ""
     @State private var isSavingCatch = false
     @FocusState private var focusedField: InputField?
 
@@ -75,12 +78,30 @@ struct CatchComposerView: View {
                     } else if species.isEmpty {
                         ProgressView("正在读取鱼种目录…")
                     } else {
-                        Picker(recognition?.predictions.first == nil ? "手动选择鱼种" : "确认或修改鱼种", selection: $selectedSpeciesKey) {
+                        DisclosureGroup(isExpanded: $showOptions) {
                             ForEach(species) { item in
-                                Text(item.commonNameZh).tag(item.speciesKey)
+                                Button {
+                                    selectedSpeciesKey = item.speciesKey
+                                    showOptions = false
+                                } label: {
+                                    HStack {
+                                        Text(item.commonNameZh)
+                                        Spacer()
+                                        if selectedSpeciesKey == item.speciesKey {
+                                            Image(systemName: "checkmark")
+                                                .foregroundStyle(AppPalette.deepLake)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(item.commonNameZh)
+                                .accessibilityIdentifier("catch-species-option-\(item.speciesKey)")
                             }
+                        } label: {
+                            Text(species.first { $0.speciesKey == selectedSpeciesKey }?.commonNameZh ?? "选择鱼种")
+                                .accessibilityIdentifier("catch-species-picker")
                         }
-                        .accessibilityIdentifier("catch-species-picker")
                     }
 
                     Text(recognition?.predictions.first == nil
@@ -112,7 +133,7 @@ struct CatchComposerView: View {
 
                 if let photo {
                     Section("鱼获照片") {
-                        PhotoPreview(data: photo.data)
+                        CatchImage(data: photo.data, digest: photo.imageSHA256)
                             .frame(maxWidth: .infinity)
                             .frame(height: 250)
                             .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -128,11 +149,13 @@ struct CatchComposerView: View {
                         .foregroundStyle(AppPalette.mistBlueGray)
                 }
             }
+            .disabled(isSavingCatch)
+            .interactiveDismissDisabled(isSavingCatch)
             .navigationTitle("记录鱼获")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button("取消") { dismiss() }.disabled(isSavingCatch)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { Task { await saveCatch() } }
@@ -260,10 +283,9 @@ struct CatchComposerView: View {
         let weight = weightResult.value
 
         let clientRecordID = recognition?.timingContext.attemptID.uuidString.lowercased()
-            ?? UUID().uuidString.lowercased()
+            ?? manualID
         let modelVersion = recognition.map(recognitionModelVersion) ?? "MANUAL_ENTRY"
-        var photoFileName: String?
-        var recordWasPersisted = false
+        let photoFileName = photo == nil ? nil : clientRecordID + ".image"
         let timingContext = recognition?.timingContext ?? photo.map {
             RecognitionTimingContext(
                 sessionID: $0.id,
@@ -274,49 +296,33 @@ struct CatchComposerView: View {
         }
         let saveStartedAt = RecognitionTimepoint.now
 
+        let prediction = recognition?.predictions.first
+        let input = CatchSubmission(
+            clientRecordID: clientRecordID,
+            speciesKey: selectedSpecies.speciesKey,
+            speciesName: selectedSpecies.commonNameZh,
+            confidence: Double(prediction?.confidence ?? 0),
+            modelVersion: recognition.map {
+                "\($0.detectorModelVersion)+\($0.classifierModelVersion)"
+            } ?? "MANUAL_ENTRY",
+            predictedSpeciesKey: prediction?.speciesKey,
+            predictedSpeciesName: prediction?.commonNameZh,
+            predictedConfidence: prediction.map { Double($0.confidence) },
+            predictedClassIndex: prediction?.classIndex,
+            capturedAt: capturedAt,
+            lengthCentimeters: length,
+            weightKilograms: weight,
+            location: cleaned(location),
+            story: cleaned(story),
+            imageFileName: photoFileName,
+            imageSHA256: photo?.imageSHA256,
+            entrySource: prediction == nil ? "manual" : "recognition_candidate"
+        )
+
+        let container = modelContext.container
+        let receipt: (submitted: CatchSubmission, reused: Bool)
         do {
-            let existingRecords = try modelContext.fetch(FetchDescriptor<SavedFishCatch>())
-            guard !existingRecords.contains(where: { $0.clientRecordID == clientRecordID }) else {
-                saveConfirmation = "这次识别尝试已经保存，鱼获记录不会重复创建。"
-                return
-            }
-
-            if let photo {
-                photoFileName = try CatchPhotoStorage.save(photo.data, clientRecordID: clientRecordID)
-            }
-
-            let prediction = recognition?.predictions.first
-            let record = SavedFishCatch(
-                clientRecordID: clientRecordID,
-                speciesKey: selectedSpecies.speciesKey,
-                speciesName: selectedSpecies.commonNameZh,
-                confidence: Double(prediction?.confidence ?? 0),
-                modelVersion: recognition.map {
-                    "\($0.detectorModelVersion)+\($0.classifierModelVersion)"
-                } ?? "MANUAL_ENTRY",
-                predictedSpeciesKey: prediction?.speciesKey,
-                predictedSpeciesName: prediction?.commonNameZh,
-                predictedConfidence: prediction.map { Double($0.confidence) },
-                predictedClassIndex: prediction?.classIndex,
-                capturedAt: capturedAt,
-                lengthCentimeters: length,
-                weightKilograms: weight,
-                location: cleaned(location),
-                story: cleaned(story),
-                imageFileName: photoFileName,
-                imageSHA256: photo?.imageSHA256,
-                entrySource: prediction == nil ? "manual" : "recognition_candidate"
-            )
-
-            modelContext.insert(record)
-            do {
-                try modelContext.save()
-            } catch {
-                modelContext.delete(record)
-                CatchPhotoStorage.remove(fileName: photoFileName)
-                throw error
-            }
-            recordWasPersisted = true
+            receipt = try await CatchWriter.shared.commit(input, bytes: photo?.data, in: container)
             if let timingContext {
                 await RecognitionDiagnostics.record(
                     context: timingContext,
@@ -339,44 +345,12 @@ struct CatchComposerView: View {
                 )
             }
             saveError = "保存失败。请检查设备存储空间后重试。\n\(error.localizedDescription)"
-            if !recordWasPersisted {
-                CatchPhotoStorage.remove(fileName: photoFileName)
-            }
             return
         }
 
         let readbackStartedAt = RecognitionTimepoint.now
         do {
-            let savedRecords = try modelContext.fetch(FetchDescriptor<SavedFishCatch>())
-            guard let savedRecord = savedRecords.first(where: { $0.clientRecordID == clientRecordID }),
-                  savedRecord.speciesKey == selectedSpecies.speciesKey,
-                  savedRecord.speciesID == nil,
-                  savedRecord.speciesName == selectedSpecies.commonNameZh,
-                  savedRecord.predictedSpeciesKey == recognition?.predictions.first?.speciesKey,
-                  savedRecord.predictedSpeciesName == recognition?.predictions.first?.commonNameZh,
-                  savedRecord.predictedClassIndex == recognition?.predictions.first?.classIndex,
-                  savedRecord.imageSHA256 == photo?.imageSHA256,
-                  savedRecord.capturedAt == capturedAt,
-                  savedRecord.lengthCentimeters == length,
-                  savedRecord.weightKilograms == weight,
-                  savedRecord.location == cleaned(location),
-                  savedRecord.story == cleaned(story)
-            else {
-                if let timingContext {
-                    await RecognitionDiagnostics.record(
-                        context: timingContext,
-                        modelVersion: modelVersion,
-                        stage: .catchReadback,
-                        startedAt: readbackStartedAt,
-                        endedAt: RecognitionTimepoint.now,
-                        status: .failure,
-                        failureReason: .readbackMismatch
-                    )
-                }
-                saveError = "记录已提交到本机存储，但回读校验未通过。请先检查鱼获列表。"
-                return
-            }
-
+            let savedRecord = try await CatchWriter.shared.readback(receipt.submitted, in: container)
             if let timingContext {
                 await RecognitionDiagnostics.record(
                     context: timingContext,
@@ -407,7 +381,12 @@ struct CatchComposerView: View {
                     )
                 }
             }
-            saveConfirmation = "已保存到本机，并完成鱼种、时间和照片标识回读。"
+            verifiedID = savedRecord.clientRecordID
+            if receipt.reused {
+                saveConfirmation = "已回读原记录（\(savedRecord.speciesName)），不会重复创建。本次填写未覆盖原记录。"
+            } else {
+                saveConfirmation = "已保存到本机，并完成鱼种、时间和照片标识回读。"
+            }
             if let timingContext {
                 let completedAt = RecognitionTimepoint.now
                 await RecognitionDiagnostics.record(

@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import UIKit
 import ImageIO
@@ -14,21 +15,29 @@ actor HomeImageCache {
     func purge() { cache.removeAllObjects() }
     private func save(_ image: CGImage, key: NSString) -> CGImage {
         if !Task.isCancelled {
-            cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+            let cost = image.bytesPerRow * image.height
+            os_signpost(.event, log: CatchMetrics.log, name: "ImageDecoded", "bytes=%ld", cost)
+            cache.setObject(image, forKey: key, cost: cost)
         }
         return image
     }
     func asset(_ name: String) -> CGImage? {
         guard let revision = Self.revisions[name] else { return nil }
         let key = (revision + "|original|full|sRGB") as NSString
-        if let hit = cache.object(forKey: key) { return hit }
+        if let hit = cache.object(forKey: key) {
+            os_signpost(.event, log: CatchMetrics.log, name: "ImageHit")
+            return hit
+        }
         guard !Task.isCancelled, let image = UIImage(named: "R1_" + name),
               let decoded = image.preparingForDisplay()?.cgImage ?? image.cgImage else { return nil }
         return save(decoded, key: key)
     }
     func photo(_ data: Data, digest: String, target: Int) -> CGImage? {
         let key = "\(digest)|\(target)|upright|full|v1" as NSString
-        if let hit = cache.object(forKey: key) { return hit }
+        if let hit = cache.object(forKey: key) {
+            os_signpost(.event, log: CatchMetrics.log, name: "ImageHit")
+            return hit
+        }
         guard !Task.isCancelled,
               let source = CGImageSourceCreateWithData(data as CFData,nil) else { return nil }
         let options: [CFString: Any] = [

@@ -8,11 +8,8 @@ struct CatchDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if let fileURL = CatchPhotoStorage.fileURL(for: record.imageFileName),
-                   let image = UIImage(contentsOfFile: fileURL.path) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
+                if let file = record.imageFileName {
+                    CatchImage(file: file, digest: record.imageSHA256)
                         .frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 20))
                 }
