@@ -24,15 +24,18 @@ struct NativeRig:Sendable {
         columns=col;rows=row
     }
     func window(_ size:CGSize)->CGRect {
-        let w=Double(alpha.width),h=Double(alpha.height),ratio=size.width/max(1,size.height)
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let width = Double(size.width), height = Double(size.height)
+        let w = Double(alpha.width), h = Double(alpha.height), ratio = width / height
         let horizontal=w>h*ratio
         let bins=horizontal ? columns:rows
         let cover=horizontal ? h*ratio:w/ratio
         let middle=Double((bins.firstIndex(where:{$0>0}) ?? 0)+(bins.lastIndex(where:{$0>0}) ?? 0)+1)/2
         let p=PhotoPlan(n:bins.count,cover:cover,anchor:middle-(horizontal ? 0:0.12*cover),bins:bins)
-        let k=horizontal ? size.width/p.span:size.height/p.span
-        return CGRect(x:horizontal ? -p.start*k:(size.width-w*k)/2,
-                      y:horizontal ? (size.height-h*k)/2:-p.start*k,width:w*k,height:h*k)
+        let scale = (horizontal ? width : height) / p.span
+        let x = horizontal ? -p.start * scale : (width - w * scale) / 2
+        let y = horizontal ? (height - h * scale) / 2 : -p.start * scale
+        return CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w * scale), height: CGFloat(h * scale))
     }
 }
 
