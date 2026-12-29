@@ -18,7 +18,34 @@ on:
 permissions:
   contents: read
 
+# Supersede stale pushes only. Explicit diagnostics have their own run.
+concurrency:
+  group: ios-strict-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate model contracts and tooling
+        run: |
+          sha256sum -c Models/SHA256SUMS
+          python3 scripts/validate_model_contracts.py
+          python3 -B -m unittest discover -s scripts/tests
+          for file in scripts/*.sh scripts/r2/*.sh; do bash -n "$file"; done
+      - name: Exercise domain, motion, storage and selection on Linux
+        run: |
+          swift --version
+          swift test --package-path Packages/YujianDomain
+          bash scripts/r2/check.sh "$RUNNER_TEMP/r2"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motion-${{ github.sha }}
+          path: ${{ runner.temp }}/r2/*.csv
+          if-no-files-found: error
+
   ios:
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.simulator_host == 'macos-15-intel' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 90
@@ -31,7 +58,7 @@ jobs:
           swift --version | tee artifacts/swift-version.txt
           xcrun --sdk iphonesimulator --show-sdk-version | tee artifacts/ios-simulator-sdk-version.txt
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
       - name: Install CocoaPods
         run: if ! command -v pod >/dev/null 2>&1; then brew install cocoapods; fi
       - name: Materialize locked CocoaPods dependency graph
