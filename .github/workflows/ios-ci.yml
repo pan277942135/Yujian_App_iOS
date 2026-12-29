@@ -18,13 +18,11 @@ on:
 permissions:
   contents: read
 
-# Supersede stale pushes only. Explicit diagnostics have their own run.
-concurrency:
-  group: ios-strict-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
-
 jobs:
   linux:
+    concurrency:
+      group: ios-linux-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+      cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -47,6 +45,11 @@ jobs:
           if-no-files-found: error
 
   ios:
+    # Keep one acquired native run and only the newest pending push. Frequent
+    # commits must not repeatedly discard a warm runner during Xcode tests.
+    concurrency:
+      group: ios-native-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+      cancel-in-progress: false
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.simulator_host == 'macos-15-intel' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 90
     steps:
