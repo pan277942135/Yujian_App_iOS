@@ -191,3 +191,11 @@ check(stencil,nil);check(stencil,.association,x:0..<12);check([],.dimensions)
 var cut=stencil;cut[0]=255;check(cut,.clipped)
 cut=stencil;cut[25*160+100]=255;check(cut,.fragmented)
 check([UInt8](repeating:0,count:16000),.empty)
+
+var centers = CenterSamples()
+for x: Double? in [120, 4, 0.9, 0, nil, 0, 0, 2, 0.10, 0.05] {
+    precondition(!centers.observe(x))
+}
+precondition(centers.observe(0))
+precondition(!centers.observe(0))
+print("presentation center: moving, lost layer, rebound and one stable callback ok")

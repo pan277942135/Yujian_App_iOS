@@ -94,6 +94,7 @@ extension ContourEnvelope {
 
 struct NativePhoto:View {
     @Environment(\.modelContext) private var context
+    @State private var turnGate = PresentationGate()
     @State private var suppressedTicket: Int?
     @State private var rigKey = ""
     let record:HomeEntry
@@ -111,6 +112,7 @@ struct NativePhoto:View {
             let key=[String(target),client,file ?? "",sha ?? "",String(retry)].joined(separator:"|")
             let revision = record.contourRevision ?? ""
             let registration = key + "|" + revision
+            let turn = key + "|\(g.size)|\(ticket ?? -1)"
             let rig = rigKey == registration ? self.rig : nil
             Group {
                 let w=g.size.width,h=g.size.height
@@ -125,7 +127,15 @@ struct NativePhoto:View {
                         } else {
                             Image(uiImage:image).resizable().scaledToFit().frame(width:w,height:h)
                         }
-                    }.clipped()
+                    }.clipped().overlay {
+                        if rig == nil, ticket != nil {
+                            PresentationWitness(key: turn) { id in
+                                guard id == turn, turnGate.signature != id else { return }
+                                let token = turnGate.begin(id)
+                                turnGate.visible(id, token, ProcessInfo.processInfo.systemUptime * 1000)
+                            }.id(turn).allowsHitTesting(false)
+                        }
+                    }
                 } else {
                     VStack {
                         Image(systemName:"fish").font(.largeTitle)
@@ -150,8 +160,11 @@ struct NativePhoto:View {
                     revision: revision, in: container), !Task.isCancelled else {return}
                 let prepared = await Task.detached(priority: .utility) { NativeRig(envelope, photo: photo) }.value
                 guard !Task.isCancelled, loadedKey == key else {return}
-                // A late contour must not start an animation on a settled card.
-                suppressedTicket = ticket
+                // If the original was already centered, only accept a new crop
+                // within the same 120 ms window. The new rig needs its own witness.
+                let now = ProcessInfo.processInfo.systemUptime * 1000
+                let missed = turnGate.signature == turn && !turnGate.accepts(turn, turnGate.serial, now)
+                suppressedTicket = missed ? ticket : nil
                 self.rig = prepared
                 rigKey = registration
             }

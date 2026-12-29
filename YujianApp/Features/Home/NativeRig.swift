@@ -106,30 +106,58 @@ private struct NativeGoldLayer: View {
     }
 }
 
-// Observe a submitted display transaction. GPU completion still needs device tracing.
-private struct PresentationWitness:UIViewRepresentable {
-    let key:String
-    let report:@MainActor @Sendable (String)->Void
-    final class Marker:UIView {
-        var report:(@MainActor @Sendable ()->Void)?
-        override func draw(_ rect:CGRect) {
-            super.draw(rect)
-            guard window != nil,let report else {return}
-            self.report=nil
-            CATransaction.begin()
-            CATransaction.setCompletionBlock { [weak self] in
-                Task { @MainActor in if self?.window != nil {report()} }
+/// Sample the presentation tree rather than the destination layout of a
+/// SwiftUI transition. Missing evidence fails closed and never runs a timer loop.
+struct PresentationWitness: UIViewRepresentable {
+    let key: String
+    let report: @MainActor @Sendable (String) -> Void
+
+    final class Marker: UIView {
+        var report: (@MainActor @Sendable () -> Void)?
+        private var link: CADisplayLink?
+        private var samples = CenterSamples()
+        private var expiry: CFTimeInterval = 0
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { stop(); return }
+            guard link == nil, report != nil else { return }
+            expiry = CACurrentMediaTime() + 1.5
+            let clock = CADisplayLink(target: self, selector: #selector(sample))
+            clock.add(to: .main, forMode: .common)
+            link = clock
+        }
+
+        func stop() {
+            link?.invalidate()
+            link = nil
+            report = nil
+        }
+
+        @objc private func sample() {
+            guard let window, window.windowScene?.activationState == .foregroundActive,
+                  CACurrentMediaTime() < expiry else { stop(); return }
+            guard let current = layer.presentation(), let root = window.layer.presentation(),
+                  !current.bounds.isEmpty, !current.isHidden, current.opacity > 0 else {
+                _ = samples.observe(nil)
+                return
             }
-            layer.setNeedsLayout()
-            CATransaction.commit()
+            let rect = current.convert(current.bounds, to: root)
+            guard samples.observe(root.bounds.intersects(rect) ? Double(rect.midX-root.bounds.midX) : nil)
+            else { return }
+            let callback = report
+            stop()
+            os_signpost(.event, log: CatchMetrics.log, name: "CenteredPhoto")
+            callback?()
         }
     }
-    func makeUIView(context:Context)->Marker {
-        let marker=Marker()
-        marker.isOpaque=false
-        marker.report={report(key)}
-        marker.setNeedsDisplay()
+
+    func makeUIView(context: Context) -> Marker {
+        let marker = Marker()
+        marker.isOpaque = false
+        marker.report = { report(key) }
         return marker
     }
-    func updateUIView(_ uiView:Marker,context:Context) {}
+    func updateUIView(_ uiView: Marker, context: Context) {}
+    static func dismantleUIView(_ uiView: Marker, coordinator: ()) { uiView.stop() }
 }

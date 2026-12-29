@@ -150,9 +150,7 @@ private struct HomePresentation: View {
     @ScaledMetric private var typeSize:CGFloat=17
     @State private var serial=0
     @State private var ready:Int?
-    @State private var settling:Task<Void,Never>?
     private func cancel() {
-        settling?.cancel()
         serial+=1
         ready=nil
     }
@@ -161,13 +159,9 @@ private struct HomePresentation: View {
         cancel()
         selected=id
         lastOffset=index[id] ?? 0
-        let token=serial
-        settling=Task { @MainActor in
-            try? await Task.sleep(for:.milliseconds(455))
-            guard !Task.isCancelled,serial==token,phase == .active,!reduce,selectedTab == .home,
-                  detail==nil,selected==id,rows.count>1 else {return}
-            ready=token
-        }
+        // This only arms a turn. PresentationWitness owns the actual start.
+        if phase == .active, !reduce, selectedTab == .home, detail == nil,
+           rows.count > 1, index[id] != nil { ready = serial }
     }
     @State private var detail: SavedFishCatch?
     @State private var profile = false
