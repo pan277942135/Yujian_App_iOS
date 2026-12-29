@@ -16,6 +16,8 @@ xcodebuild -workspace YujianApp.xcworkspace -scheme YujianReleaseAdmission \
 for method in testRecognitionClosedByDefault testReleaseRejectsCandidateArguments; do
   grep -E "Test Case .*AdmissionTests.*$method.* passed" "$out/launch.log"
 done
+# Xcode may shut its destination down when the test action finishes.
+xcrun simctl bootstatus "$device" -b
 app="$(xcrun simctl get_app_container "$device" com.yujian.ai.ios app)"
 value="$(/usr/libexec/PlistBuddy -c 'Print :YUJIAN_RECOGNITION_CANDIDATE_ADMISSION' "$app/Info.plist")"
 printf '%s Release admission=%s\n' "$GITHUB_SHA" "$value" | tee "$out/admission.txt"
