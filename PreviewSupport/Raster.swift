@@ -40,6 +40,7 @@ struct PhotoLayer:View {
     let lab:Bool
     @State private var ready = false
     private var delay: UInt64 {
+        if lab { return 0 }
         switch name {
         case "lake", "aqua": return 180_000_000
         case "qing": return 450_000_000
@@ -82,11 +83,12 @@ struct Raster {
 struct Bitmap:View {
     let name:String
     var state=HomeState()
+    var compact=false
     var body:some View {
         let wave=state.optics && state.wave>0 && state.wave<540 && ["lake","aqua","calm"].contains(name)
         let fish=state.selectedID==name && (state.depth || state.strength>0) && (state.demoTime ?? 0)>560 && (state.demoTime ?? 0)<1210
         ZStack {
-            PhotoLayer(name:name,lab:state.lab).id(name)
+            PhotoLayer(name:name,lab:state.lab || compact).id(name)
             if wave || fish {
                 Canvas { ctx,size in
                     Warped(r:TextureBank.fx(name),name:name,state:state).draw(&ctx,size)

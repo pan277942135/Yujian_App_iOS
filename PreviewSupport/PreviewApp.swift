@@ -8,6 +8,7 @@ struct Review:View {
     @State var route=""
     @State var id="qing"
     @State var tools=false
+    @State var compact=false
     @State var load=ArchivePhase.ready
     @State var wave=false
     @State var time=1210.0
@@ -56,7 +57,7 @@ struct Review:View {
             wave:tools && wave ? t:540,demoTime:tools && !wave ? t:nil,strength:raw ? 0:[0,0.53,1][energy],
             depth:depth && !raw,optics:optics,lab:tools,deferDrag:true)
         state.selectedOffset = samples.firstIndex { $0.id == id } ?? 0
-        return HomeScene(state:state,media:{ key,s in AnyView(Bitmap(name:key,state:s)) },send:handle)
+        return HomeScene(state:state,media:{ key,s in AnyView(Bitmap(name:key,state:s,compact:compact)) },send:handle)
             .scaleEffect(zoom && tools ? 2:1,anchor:wave ? .bottom:.center)
     }
     var stage:String {
@@ -118,7 +119,12 @@ struct Review:View {
                 Button("拍照页"){change(2)}
                 Button(tools ? "收起样例":"实验室"){tools.toggle();load = .ready;playing=false;if scene != 1 {wave=true;time=540}}
             }.font(.subheadline).frame(maxWidth:.infinity,minHeight:32)
-            if !tools { Text("R2.0 收尾版 · 预览样例").font(.caption2).foregroundColor(HomeLayout.ink) }
+            if !tools {
+                HStack(spacing:12) {
+                    Text("R2.0 收尾版 · 预览样例").foregroundColor(HomeLayout.ink)
+                    Button(compact ? "切回标准图":"切换轻量图") { compact.toggle() }
+                }.font(.caption2)
+            }
             if tools {controls}
         }.background(Color.white)
     }
