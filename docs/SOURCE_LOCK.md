@@ -80,3 +80,13 @@ Contract df386534b8ccf37f93de2b103006cd9b8efdce73. Reviewed main df386534b8ccf37
 ### R2 simulator parity investigation
 
 Commit 77e52c9 built under Xcode 16.4 but the licensed fixture failed the strict Python reference check. The simulator validation overlay reuses the pinned libjpeg-turbo 3.2.1 bridge, architecture checks, Podfile test host, notices and preprocessing tests reviewed from fce5e2f. Only Debug parity builds use the alternate decoder for unprofiled JPEGs up to 2048 pixels on the longest side. The default project, embedded profiles and larger images keep the ImageIO path. Neither the model assets nor the comparison thresholds changed.
+
+### R2.0 native closeout · 2026-12-29
+
+| Read-only snapshot | Revision | Incremental audit |
+| --- | --- | --- |
+| pan277942135/Yujian_App_iOS main | `d2681d1f160209acc9a8e7e77ee0c372bc136291` | 15 commits after `df386534b8ccf37f93de2b103006cd9b8efdce73`. See `docs/ios-r2/closeout/CONTRACT.md` and the kit's source index. This records the application baseline before the documentation commit. |
+| pan277942135/Yujian_App_Aistudio main | `4a7b017dfa321fa0b3ae64466c917004dfb9a9cf` | From `f177361236e1d5aef5ee0c42e2dcb2b6483ba168` through `aa6846639b579649f6df993ec08ff2c23a6b8a53` the comparison covered five commits and 132 changed paths, including capture, result, detail, fish-body presentation and tests. Two further commits changed eight control and test paths. Use for behavior review only. No iOS model, class mapping, runtime approval or visual re-freeze follows from this change. |
+| pan277942135/Yujian main | `84f875ab77c097409e5c4b33fc1dba382d775600` | Unchanged. Preserve offline save, local identity and remote receipt handling. |
+
+PR #1 `fce5e2f3a2ff3432161653af63214cf71c5ae39b` remains a historical reference. Keep the existing fixture and its own historical upstream provenance. Check current heads and record material drift in the original session. No production recognition, segmentation quality or device performance approval is granted by this documentation update.
