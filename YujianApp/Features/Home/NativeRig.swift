@@ -44,21 +44,32 @@ struct RigFrame:View {
     let image:UIImage
     let size:CGSize
     let ticket:Int?
+    var body: some View {
+        // The crop depends on the contour and layout, never on animation time.
+        GoldSurface(rect: rig.window(size), axis: rig.axis, alpha: rig.alpha,
+                    image: image, sig: rig.signature+"|\(size)|\(ticket ?? -1)", ticket: ticket)
+    }
+}
+
+private struct GoldSurface: View {
+    let rect: CGRect
+    let axis: FishAxis
+    let alpha: CGImage
+    let image: UIImage
+    let sig: String
+    let ticket: Int?
     @State private var gate=PresentationGate()
     @State private var tau=770.0
     @State private var last=0.0
     var body:some View {
-        let rect=rig.window(size)
-        let axis=rig.axis
-        let sig=rig.signature+"|\(size)|\(ticket ?? -1)"
         let motion=GoldMotion(tau)
-        let mask=Image(decorative:rig.alpha,scale:1)
+        let mask=Image(decorative:alpha,scale:1)
         TimelineView(.animation(paused:tau>=770)) { tick in
             Image(uiImage:image).resizable()
                 .frame(width:rect.width,height:rect.height)
                 .layerEffect(ShaderLibrary.fishSurface(
                     .image(mask),.float2(Float(rect.width),Float(rect.height)),
-                    .float2(Float(rig.alpha.width),Float(rig.alpha.height)),
+                    .float2(Float(alpha.width),Float(alpha.height)),
                     .float4(Float(axis.cx),Float(axis.cy),Float(axis.dx),Float(axis.dy)),
                     .float4(Float(axis.length),Float(axis.breadth),Float(axis.limit),axis.directed ? 1:0),
                     .float4(Float(motion.head),Float(motion.tail),Float(motion.gain),Float(motion.slide))),
