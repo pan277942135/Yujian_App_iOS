@@ -46,12 +46,12 @@ struct RigFrame:View {
     let ticket:Int?
     var body: some View {
         // The crop depends on the contour and layout, never on animation time.
-        GoldSurface(rect: rig.window(size), axis: rig.axis, alpha: rig.alpha,
+        NativeGoldLayer(rect: rig.window(size), axis: rig.axis, alpha: rig.alpha,
                     image: image, sig: rig.signature+"|\(size)|\(ticket ?? -1)", ticket: ticket)
     }
 }
 
-private struct GoldSurface: View {
+private struct NativeGoldLayer: View {
     let rect: CGRect
     let axis: FishAxis
     let alpha: CGImage
