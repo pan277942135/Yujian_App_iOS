@@ -262,9 +262,10 @@ final class LaunchFlowTests: XCTestCase {
     @MainActor
     func testHomeAlbumCancellationDoesNotOpenCamera() throws {
         let app = XCUIApplication()
+        app.launchArguments = ["--ui-isolated-archive"]
         app.launch()
         let album = app.buttons["从相册选择"]
-        try XCTSkipUnless(album.waitForExistence(timeout: 5), "需在已确认空档案的模拟器运行")
+        XCTAssertTrue(album.waitForExistence(timeout: 8))
         album.tap()
         let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消","Cancel"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 8))
@@ -276,9 +277,26 @@ final class LaunchFlowTests: XCTestCase {
     @MainActor
     func testHomeSwitchesLocalRecordsWithoutContour() throws {
         let app = XCUIApplication()
+        app.launchArguments = ["--ui-isolated-archive"]
         app.launch()
+        let archive = app.buttons["open-catch-archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 8))
+        archive.tap()
+        let add = app.buttons["add-manual-catch"]
+        for _ in 0..<2 {
+            XCTAssertTrue(add.waitForExistence(timeout: 8))
+            add.tap()
+            let save = app.buttons["save-catch"]
+            XCTAssertTrue(save.waitForExistence(timeout: 8))
+            save.tap()
+            let alert = app.alerts["鱼获已保存"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 10))
+            alert.buttons["完成"].tap()
+            XCTAssertTrue(save.waitForNonExistence(timeout: 8))
+        }
+        app.tabBars.buttons["首页"].tap()
         let next = app.buttons["下一条鱼获"]
-        try XCTSkipUnless(next.waitForExistence(timeout: 5), "需要两条已回读的本机记录")
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
         next.tap()
         let previous = app.buttons["上一条鱼获"]
         XCTAssertTrue(previous.waitForExistence(timeout: 5))

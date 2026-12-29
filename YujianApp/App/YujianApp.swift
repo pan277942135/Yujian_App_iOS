@@ -11,7 +11,16 @@ struct YujianApp: App {
 
     init() {
         do {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-isolated-archive") {
+                let store = ModelConfiguration(isStoredInMemoryOnly: true)
+                modelContainer = try ModelContainer(for: SavedFishCatch.self, configurations: store)
+            } else {
+                modelContainer = try ModelContainer(for: SavedFishCatch.self)
+            }
+            #else
             modelContainer = try ModelContainer(for: SavedFishCatch.self)
+            #endif
             storageError = nil
         } catch {
             modelContainer = nil
