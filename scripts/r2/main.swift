@@ -118,3 +118,38 @@ let manual = submission("first", nil, manual: true)
 precondition(manual.sameAttempt(as: manual))
 precondition(!submission("other", nil, manual: true).sameAttempt(as: manual))
 print("same-attempt correction, mismatched photo, manual no-photo retry and conflict ok")
+
+// Force reselection at every suspension between library read and inference.
+// No sleeps or timing assumptions. A stale defer must not release the new selection.
+@MainActor
+func checkSelection(_ phase: String, exit: Bool) async {
+    var selection = PhotoSelection()
+    let first = selection.begin()
+    let phases = ["library", "preparation", "pickerDiagnostic", "readyDiagnostic", "memoryDiagnostic"]
+    var resumed: UUID?
+    for step in phases {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            if step == phase {
+                resumed = selection.begin()
+                if exit { selection.invalidate() }
+            }
+            continuation.resume()
+        }
+        if !selection.owns(first) {
+            precondition(step == phase)
+            break
+        }
+        precondition(resumed == nil)
+    }
+    guard let resumed else { fatalError("missed controlled reselection") }
+    precondition(!selection.owns(first))
+    selection.finish(first)
+    precondition(selection.owns(resumed) == !exit)
+    selection.finish(resumed)
+    precondition(!selection.owns(resumed))
+    print("selection", phase, exit ? "A -> B -> exit, no owner" : "A -> B, only B owns")
+}
+for phase in ["library", "preparation", "pickerDiagnostic", "readyDiagnostic", "memoryDiagnostic"] {
+    await checkSelection(phase, exit: false)
+    await checkSelection(phase, exit: true)
+}

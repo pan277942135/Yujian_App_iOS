@@ -13,7 +13,7 @@ struct RecognitionView: View {
 
     @State private var selectedItem: PhotosPickerItem?
     @State private var selectedPhoto: PhotoDraft?
-    @State private var photoLoadAttemptID: UUID?
+    @State private var selection = PhotoSelection()
     @State private var isLoadingPhoto = false
     @State private var showCamera = false
     @State private var showCameraUnavailable = false
@@ -176,8 +176,7 @@ struct RecognitionView: View {
                 selectedItem = nil
                 cancelRecognition()
                 let startedAt = RecognitionTimepoint.now
-                let loadAttemptID = UUID()
-                photoLoadAttemptID = loadAttemptID
+                let loadAttemptID = selection.begin()
                 loading = Task { await loadPhoto(from: item, loadAttemptID: loadAttemptID, startedAt: startedAt) }
             }
             .fullScreenCover(isPresented: $showCamera, onDismiss:{
@@ -290,12 +289,12 @@ struct RecognitionView: View {
 
     @MainActor
     private func loadPhoto(from item: PhotosPickerItem, loadAttemptID: UUID, startedAt: RecognitionTimepoint) async {
-        guard !Task.isCancelled, photoLoadAttemptID == loadAttemptID else { return }
+        guard selection.owns(loadAttemptID) else { return }
         isLoadingPhoto = true
         defer {
-            if photoLoadAttemptID == loadAttemptID {
+            if selection.owns(loadAttemptID) {
                 isLoadingPhoto = false
-                photoLoadAttemptID = nil
+                selection.finish(loadAttemptID)
             }
         }
 
@@ -303,10 +302,10 @@ struct RecognitionView: View {
             guard let data = try await item.loadTransferable(type: Data.self) else {
                 throw PhotoLoadError.emptyImage
             }
-            guard photoLoadAttemptID == loadAttemptID else { return }
+            guard selection.owns(loadAttemptID) else { return }
             acceptPhoto(data, pickerStartedAt: startedAt)
         } catch {
-            if photoLoadAttemptID == loadAttemptID {
+            if selection.owns(loadAttemptID) {
                 errorMessage = "无法读取所选照片。请选择另一张图片后重试。"
             }
         }
@@ -314,16 +313,15 @@ struct RecognitionView: View {
 
     private func acceptPhoto(_ data: Data, pickerStartedAt: RecognitionTimepoint = .now) {
         cancelRecognition()
-        let preparationAttemptID = UUID()
-        photoLoadAttemptID = preparationAttemptID
+        let preparationAttemptID = selection.begin()
         isLoadingPhoto = true
         preparing = Task {
-            guard !Task.isCancelled else { return }
+            defer { selection.finish(preparationAttemptID) }
+            guard selection.owns(preparationAttemptID) else { return }
             let photo = await PhotoPreparation.shared.prepare(data)
-            guard let photo, !Task.isCancelled, photoLoadAttemptID == preparationAttemptID else { return }
+            guard let photo, selection.owns(preparationAttemptID) else { return }
             let preparedAt = RecognitionTimepoint.now
             selectedPhoto = photo
-            photoLoadAttemptID = nil
             isLoadingPhoto = false
             recognitionResult = nil
             runtimeErrorMessage = nil
@@ -355,6 +353,7 @@ struct RecognitionView: View {
                 startedAt: pickerStartedAt,
                 endedAt: preparedAt
             )
+            guard selection.owns(preparationAttemptID) else { return }
             await RecognitionDiagnostics.record(
                 context: context,
                 modelVersion: "IMAGE_INGESTION",
@@ -362,7 +361,9 @@ struct RecognitionView: View {
                 startedAt: pickerStartedAt,
                 endedAt: preparedAt
             )
+            guard selection.owns(preparationAttemptID) else { return }
             await RecognitionDiagnostics.recordMemory(context: context, phase: "photo_ready")
+            guard selection.owns(preparationAttemptID) else { return }
             if RecognitionAdmission.isEnabled {
                 startRecognition(for: photo, attemptID: recognitionAttemptID)
             }
@@ -371,7 +372,7 @@ struct RecognitionView: View {
 
     private func cancelRecognition() {
         activeRecognitionAttemptID = nil
-        photoLoadAttemptID = nil
+        selection.invalidate()
         isLoadingPhoto = false
         loading?.cancel()
         preparing?.cancel()
