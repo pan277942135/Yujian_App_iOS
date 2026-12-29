@@ -21,6 +21,9 @@ struct Sheet {
 @MainActor final class TileStore {
     static let shared=TileStore()
     var cache:[String:CGImage]=[:]
+    func contains(_ name: String, lab: Bool) -> Bool {
+        cache[lab ? "lab"+name:name] != nil
+    }
     func read(_ name:String, lab:Bool)->CGImage? {
         let key = lab ? "lab"+name:name
         if let image=cache[key] {return image}
@@ -36,10 +39,18 @@ struct PhotoLayer:View {
     let name:String
     let lab:Bool
     @State private var ready = false
+    private var delay: UInt64 {
+        switch name {
+        case "lake", "aqua": return 180_000_000
+        case "qing": return 450_000_000
+        case "gui": return 650_000_000
+        default: return 0
+        }
+    }
     var body:some View {
         GeometryReader { geo in
             let w=geo.size.width,h=geo.size.height
-            if (ready || (name != "gui" && name != "qing")),
+            if (ready || delay == 0 || TileStore.shared.contains(name, lab: lab)),
                let im=TileStore.shared.read(name, lab:lab) {
                 if ["lake","aqua"].contains(name) {
                     Image(decorative:im,scale:1).resizable().scaledToFill().frame(width:w,height:h).clipped()
@@ -49,9 +60,9 @@ struct PhotoLayer:View {
             }
         }
         .task(id: name) {
-            // Allow the background to present before decoding each fixture.
-            guard name == "gui" || name == "qing" else { return }
-            try? await Task.sleep(nanoseconds: name == "gui" ? 500_000_000 : 150_000_000)
+            // Present controls before source decoding on a cold preview.
+            guard delay > 0, !TileStore.shared.contains(name, lab: lab) else { return }
+            try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled else { return }
             ready = true
         }
