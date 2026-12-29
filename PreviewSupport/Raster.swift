@@ -100,7 +100,8 @@ struct Warped {
     let name:String
     let state:HomeState
     func draw(_ ctx:inout GraphicsContext,_ size:CGSize) {
-        let w=r.w==400 ? 80:r.w,h=r.h==889 ? 178:r.h,b=r.bytes
+        let density = (name=="gui" || name=="qing") ? 1 : 2
+        let w=r.w*density,h=r.h*density,b=r.bytes
         let sx=size.width/CGFloat(w),sy=size.height/CGFloat(h)
         let wide=name=="gui"
         let fish=wide || name=="qing"
@@ -159,11 +160,21 @@ struct Warped {
                             i=pixel(x-left<right-x ? left:right,y)
                         }
                     } else if Double(y)*sy>cy-2.85*rad {
-                        let v=Lens(x:(Double(x)*sx-size.width/2)/rad,y:(Double(y)*sy-cy)/rad,p:pulse)
-                        i=pixel(x+Int((v.dx*rad/sx).rounded()),y+Int((v.dy*rad/sy).rounded()))
-                        light=Int((v.light*24).rounded())
+                        let v=Lens(x:((Double(x)+0.5)*sx-size.width/2)/rad,y:((Double(y)+0.5)*sy-cy)/rad,p:pulse)
+                        // Sample the same optical field at subcell centers. Blend
+                        // only where displacement or illumination is measurable.
+                        let shiftX = v.dx*rad/sx, shiftY = v.dy*rad/sy
+                        let coverage = min(4,Int((max(abs(shiftX),abs(shiftY))*2 + abs(v.light)*24).rounded()))
+                        if coverage > 0 {
+                            let source = pixel(x+Int(shiftX.rounded()), y+Int(shiftY.rounded()))
+                            i=(source/w/density)*r.w+(source%w/density)
+                            light=Int((v.light*24).rounded())
+                            idx=Int(b[1024+i])+256*(light+32)+65536*coverage
+                        }
                     }
-                    if (fish && mask(y*w+x)) || i != y*w+x || light != 0 {idx=Int(b[1024+i])+256*(light+32)}
+                    if fish && (mask(y*w+x) || i != y*w+x || light != 0) {
+                        idx=Int(b[1024+i])+256*(light+32)
+                    }
                 }
                 if idx != last {
                     if last>=0 {paths[last,default:Path()].addRect(CGRect(x:CGFloat(start)*sx,y:CGFloat(y)*sy,width:CGFloat(x-start)*sx+0.55,height:CGFloat(step)*sy+0.55))}
@@ -172,12 +183,12 @@ struct Warped {
             }
         }
         for key in paths.keys.sorted() {
-            let k=key%256*4, gain=Double(key/256-32)/(fish ? 10:24)
+            let k=key%256*4, gain=Double((key/256)%256-32)/(fish ? 10:24)
             func channel(_ n:Int,_ multiplier:Double)->Double {
                 let base=Double(b[k+n])/255
                 return min(1,max(0,base+gain*multiplier*(fish ? 1-base:1)))
             }
-            ctx.fill(paths[key]!,with:.color(Color(red:channel(0,1),green:channel(1,fish ? 0.64:1),blue:channel(2,fish ? 0.26:1))))
+            ctx.fill(paths[key]!,with:.color(Color(red:channel(0,1),green:channel(1,fish ? 0.64:1),blue:channel(2,fish ? 0.26:1),opacity:fish ? 1:Double(key/65536)/4)))
         }
     }
 }
