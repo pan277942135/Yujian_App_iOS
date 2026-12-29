@@ -84,15 +84,42 @@ jobs:
             onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-
             onnxruntime-ios-${{ steps.runtime-key.outputs.legacy_fingerprint }}-
       - name: Verify or rebuild ONNX Runtime cache
+        id: runtime-verified
         run: |
           scripts/prepare_onnxruntime_ios.sh "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0" "onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}" "onnxruntime-ios-${{ steps.runtime-key.outputs.legacy_fingerprint }}"
           cp "$RUNNER_TEMP/yujian-onnxruntime-pods-1.29.0/.yujian-runtime-cache-manifest.json" artifacts/runtime-cache-manifest.json
       - name: Save verified ONNX Runtime cache
-        if: success()
+        if: success() && steps.runtime-verified.outputs.cache_mode != 'HIT'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/yujian-onnxruntime-pods-1.29.0
           key: onnxruntime-ios-${{ steps.runtime-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Compute JPEG toolchain and source identity
+        id: jpeg-key
+        run: |
+          python3 scripts/libjpeg_turbo_cache_identity.py > artifacts/jpeg-key.json
+          python3 -c 'import json; print("fingerprint=" + json.load(open("artifacts/jpeg-key.json"))["fingerprint"])' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            Native/libjpeg-turbo.xcframework
+            Native/include
+            Native/.yujian-libjpeg-turbo-ios-build.json
+          key: jpeg-ios-${{ steps.jpeg-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: jpeg-ios-${{ steps.jpeg-key.outputs.fingerprint }}-
+      - name: Verify JPEG outputs and architectures or build from pinned source
+        id: jpeg-verified
+        run: |
+          bash scripts/prepare_libjpeg_turbo_ios.sh "$GITHUB_WORKSPACE/artifacts"
+          python3 -c 'import json; print("reused=" + str(json.load(open("artifacts/libjpeg-turbo-ios-build.json"))["cache_reused_for_this_run"]).lower())' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v4
+        if: success() && steps.jpeg-verified.outputs.reused == 'false'
+        with:
+          path: |
+            Native/libjpeg-turbo.xcframework
+            Native/include
+            Native/.yujian-libjpeg-turbo-ios-build.json
+          key: jpeg-ios-${{ steps.jpeg-key.outputs.fingerprint }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Run full Simulator build and UI regression
         run: bash scripts/ios_simulator_check.sh "$GITHUB_WORKSPACE/artifacts" "$RUNNER_TEMP/yujian-ios-derived-data"
       - name: Save build evidence

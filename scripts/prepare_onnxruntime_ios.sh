@@ -44,6 +44,9 @@ else
   cache_mode="REBUILT"
 fi
 
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  printf 'cache_mode=%s\n' "$cache_mode" >> "$GITHUB_OUTPUT"
+fi
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   printf 'YUJIAN_ORT_PODS_DIR=%s\n' "$cache_directory" >> "$GITHUB_ENV"
 fi
