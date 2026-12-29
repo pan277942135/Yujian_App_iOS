@@ -20,6 +20,12 @@ final class AdmissionTests: XCTestCase {
         app.launchArguments = arguments
         app.launch()
         defer { app.terminate() }
+        // Home hides the tab bar. Enter the guide from either home state first.
+        let guide = app.buttons.matching(
+            NSPredicate(format: "label == %@ OR label CONTAINS %@", "鱼鉴", "累计鱼种")
+        ).firstMatch
+        guard guide.waitForExistence(timeout: 8) else { return XCTFail("首页鱼鉴入口不可用") }
+        guide.tap()
         let tab = app.tabBars.buttons["识鱼"]
         guard tab.waitForExistence(timeout: 12) else { return XCTFail("识鱼入口不可用") }
         tab.tap()
