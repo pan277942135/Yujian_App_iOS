@@ -18,13 +18,21 @@ extension HomeImageCache {
         guard !Task.isCancelled else { return nil }
         return CatchMetrics.measure("DisplayPhoto") {
             var bytes = data
-            if bytes == nil, let url = CatchPhotoStorage.fileURL(for: file) {
-                bytes = try? Data(contentsOf: url, options: .mappedIfSafe)
+            let source = data == nil ? CatchPhotoStorage.fileURL(for: file) : nil
+            func stamp() -> String? {
+                guard let source, let digest else { return nil }
+                return PhotoVersion.key(source, digest: digest, pixels: pixels)
+            }
+            let version = stamp()
+            if let version, let image = cachedPhoto(version), version == stamp() { return image }
+            if let url = source {
+                bytes = try? Data(contentsOf: url)
             }
             guard let bytes, !Task.isCancelled else { return nil }
             let actual = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
             guard digest == nil || digest == actual else { return nil }
-            return photo(bytes, digest: actual, target: pixels)
+            guard !Task.isCancelled, version == stamp() else { return nil }
+            return photo(bytes, digest: actual, target: pixels, version: version)
         }
     }
 }

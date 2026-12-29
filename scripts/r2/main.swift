@@ -199,3 +199,20 @@ for x: Double? in [120, 4, 0.9, 0, nil, 0, 0, 2, 0.10, 0.05] {
 precondition(centers.observe(0))
 precondition(!centers.observe(0))
 print("presentation center: moving, lost layer, rebound and one stable callback ok")
+
+do {
+    let file = output.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    func key(_ pixels: Int = 512) -> String? {
+        PhotoVersion.key(file, digest: String(repeating: "a", count: 64), pixels: pixels)
+    }
+    precondition(key() == nil)
+    try Data([1,2,3]).write(to: file)
+    let first = key()
+    precondition(first != nil && first == key() && first != key(256))
+    try Data([2,1,3]).write(to: file, options: .atomic)
+    precondition(first != key())
+    try FileManager.default.removeItem(at: file)
+    precondition(key() == nil)
+    print("photo version: stable, pixel size, same-length replacement and deletion ok")
+}

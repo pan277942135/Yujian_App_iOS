@@ -32,8 +32,13 @@ actor HomeImageCache {
               let decoded = image.preparingForDisplay()?.cgImage ?? image.cgImage else { return nil }
         return save(decoded, key: key)
     }
-    func photo(_ data: Data, digest: String, target: Int) -> CGImage? {
-        let key = "\(digest)|\(target)|upright|full|v1" as NSString
+    func cachedPhoto(_ key: String) -> CGImage? {
+        guard !Task.isCancelled, let hit = cache.object(forKey: key as NSString) else { return nil }
+        os_signpost(.event, log: CatchMetrics.log, name: "VerifiedImageHit")
+        return hit
+    }
+    func photo(_ data: Data, digest: String, target: Int, version: String?) -> CGImage? {
+        let key = (version ?? "bytes|\(digest)|\(target)|upright|full|v1") as NSString
         if let hit = cache.object(forKey: key) {
             os_signpost(.event, log: CatchMetrics.log, name: "ImageHit")
             return hit
