@@ -76,3 +76,7 @@ The active local R1.6 revision, working changes and official preview inputs must
 ### Local R2 integration
 
 Contract df386534b8ccf37f93de2b103006cd9b8efdce73. Reviewed main df386534b8ccf37f93de2b103006cd9b8efdce73 with unchanged application sources. R1.6f input tree b13b63334fa598c5ee203f5aeea49fd13420e615 on 5f80b73. Adapted PR #1 confirmation controls and admission parsing. PR JPEG bridge, new native dependencies and experimental foreground diagnostics remain isolated pending architecture, license and parity checks. Existing model pins and notices apply.
+
+### R2 simulator parity investigation
+
+Commit 77e52c9 built under Xcode 16.4 but the licensed fixture failed the strict Python reference check. The simulator validation overlay reuses the pinned libjpeg-turbo 3.2.1 bridge, architecture checks, Podfile test host, notices and preprocessing tests reviewed from fce5e2f. Only Debug parity builds use the alternate decoder for unprofiled JPEGs up to 2048 pixels on the longest side. The default project, embedded profiles and larger images keep the ImageIO path. Neither the model assets nor the comparison thresholds changed.

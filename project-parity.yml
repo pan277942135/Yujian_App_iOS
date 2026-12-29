@@ -1,0 +1,29 @@
+# CI overlay for the same target. Default native and archive builds use project.yml.
+include:
+  - project.yml
+targets:
+  YujianApp:
+    sources:
+      - path: NativeSupport
+      - path: ThirdPartyNotices/libjpeg-turbo/README.txt
+        buildPhase: resources
+      - path: ThirdPartyNotices/libjpeg-turbo/LICENSE.md
+        buildPhase: resources
+      - path: ThirdPartyNotices/libjpeg-turbo/README.ijg
+        buildPhase: resources
+    dependencies:
+      - framework: Native/libjpeg-turbo.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: YujianApp
+        SWIFT_OBJC_BRIDGING_HEADER: NativeSupport/YujianApp-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Native/include
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DEBUG YUJIAN_PARITY_JPEG
+  YujianAppTests:
+    settings:
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DEBUG YUJIAN_PARITY_JPEG

@@ -25,6 +25,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yujian.ai.ios
         PRODUCT_NAME: 渔见 AI
+        PRODUCT_MODULE_NAME: YujianApp
         EXECUTABLE_NAME: YujianApp
         SWIFT_VERSION: "6.0"
         YUJIAN_RECOGNITION_CANDIDATE_ADMISSION: "NO"
@@ -49,12 +50,30 @@ targets:
         SWIFT_VERSION: "6.0"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+  YujianAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/UnitTests
+      - path: Tests/UITests/Resources/yellow_catfish_cc_by_3_0.jpg
+        buildPhase: resources
+    dependencies:
+      - target: YujianApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yujian.ai.ios.tests
+        SWIFT_VERSION: "6.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   YujianApp:
     build:
       targets:
         YujianApp: all
         YujianAppUITests: [test]
+        YujianAppTests: [test]
     test:
       targets:
+        - YujianAppTests
         - YujianAppUITests

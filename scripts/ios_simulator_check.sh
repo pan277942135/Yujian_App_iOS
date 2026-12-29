@@ -12,7 +12,8 @@ xcodebuild -version | tee "$artifact_directory/xcode-version.txt"
 swift --version | tee "$artifact_directory/swift-version.txt"
 xcrun --sdk iphonesimulator --show-sdk-version | tee "$artifact_directory/ios-simulator-sdk-version.txt"
 
-xcodegen generate --spec "$repo_root/project.yml"
+bash "$repo_root/scripts/prepare_libjpeg_turbo_ios.sh" "$artifact_directory"
+xcodegen generate --spec "$repo_root/project-parity.yml"
 runtime_pods_directory="${YUJIAN_ORT_PODS_DIR:-${TMPDIR:-/tmp}/yujian-onnxruntime-pods-1.29.0}"
 if [[ -f "$runtime_pods_directory/onnxruntime-c/onnxruntime-c.podspec" \
   && -f "$runtime_pods_directory/onnxruntime-objc/onnxruntime-objc.podspec" ]]; then

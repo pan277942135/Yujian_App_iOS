@@ -26,3 +26,8 @@ AuthKey_*.p8
 # Local photos and generated QA evidence
 Evidence/
 UserPhotos/
+
+# Toolchain-specific parity build outputs
+/Native/libjpeg-turbo.xcframework/
+/Native/include/
+/Native/.yujian-libjpeg-turbo-ios-build.json
