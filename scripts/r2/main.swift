@@ -112,7 +112,9 @@ func submission(_ name: String, _ digest: String?, manual: Bool = false) -> Catc
                     entrySource: manual ? "manual" : "recognition_candidate")
 }
 let corrected = submission("corrected", "photo1")
-precondition(submission("initial", "photo1").sameAttempt(as: corrected))
+precondition(corrected.sameAttempt(as: corrected))
+precondition(!submission("initial", "photo1").sameAttempt(as: corrected))
+precondition(!submission("corrected", "photo2").sameAttempt(as: corrected))
 precondition(!submission("initial", "photo2").sameAttempt(as: corrected))
 let manual = submission("first", nil, manual: true)
 precondition(manual.sameAttempt(as: manual))

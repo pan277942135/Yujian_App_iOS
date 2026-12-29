@@ -9,6 +9,7 @@ struct CatchComposerView: View {
     let photo: PhotoDraft?
     let recognition: NativeRecognitionResult?
 
+    @State private var restored = false
     @State private var showOptions = false
     @State private var species: [ModelSpecies] = []
     @State private var selectedSpeciesKey = ""
@@ -175,6 +176,28 @@ struct CatchComposerView: View {
                 }
             }
             .task {
+                if !restored {
+                    do {
+                        if let recognition {
+                            let id = recognition.timingContext.attemptID.uuidString.lowercased()
+                            let context = ModelContext(modelContext.container)
+                            if let prior = try SavedFishCatch.lookup(id, in: context) {
+                                guard prior.imageSHA256 == photo?.imageSHA256, prior.entrySource == "recognition_candidate"
+                                else { throw CocoaError(.fileReadCorruptFile) }
+                                selectedSpeciesKey = prior.speciesKey
+                                capturedAt = prior.capturedAt
+                                lengthText = prior.lengthCentimeters.map { String($0) } ?? ""
+                                weightText = prior.weightKilograms.map { String($0) } ?? ""
+                                story = prior.story ?? ""
+                                location = prior.location ?? ""
+                            }
+                        }
+                        restored = true
+                    } catch {
+                        speciesLoadError = "无法核实本次记录。请关闭后重试。"
+                        return
+                    }
+                }
                 loadSpecies()
                 if let recognition {
                     let startedAt = RecognitionTimepoint.now
@@ -343,6 +366,10 @@ struct CatchComposerView: View {
                     status: .failure,
                     failureReason: .storageFailed
                 )
+            }
+            if (error as? CocoaError)?.code == .fileWriteFileExists {
+                saveError = "本次记录已存在且内容不同。请在手账中核对，原记录未被覆盖。"
+                return
             }
             saveError = "保存失败。请检查设备存储空间后重试。\n\(error.localizedDescription)"
             return

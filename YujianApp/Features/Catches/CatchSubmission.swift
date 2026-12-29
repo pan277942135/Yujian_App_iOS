@@ -20,15 +20,8 @@ struct CatchSubmission: Sendable, Equatable {
     let entrySource: String
 
     func sameAttempt(as prior: CatchSubmission) -> Bool {
-        if self == prior { return true }
-        // Reopening a completed recognition restores the original correction. Never overwrite it.
-        return entrySource == "recognition_candidate" && imageSHA256 != nil &&
-            prior.entrySource == entrySource && prior.clientRecordID == clientRecordID &&
-            prior.imageSHA256 == imageSHA256 && prior.imageFileName == imageFileName &&
-            prior.predictedSpeciesKey == predictedSpeciesKey &&
-            prior.predictedSpeciesName == predictedSpeciesName &&
-            prior.predictedClassIndex == predictedClassIndex &&
-            prior.predictedConfidence == predictedConfidence && prior.confidence == confidence &&
-            prior.modelVersion == modelVersion
+        // The caller restores a completed correction before resubmitting it.
+        // Equal photo or prediction alone does not authorize changed business fields.
+        self == prior
     }
 }
