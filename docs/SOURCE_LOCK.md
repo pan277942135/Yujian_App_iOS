@@ -47,3 +47,15 @@ Catch creation requires the user bearer token. The token belongs in Keychain whe
 ## Design source
 
 The Android `design/system/core_visual_v1/reference/reference_manifest.json` freezes six app screens, including the empty home, recognition result, catch detail, archive, and fish guide. The empty-home image itself is a reference and is not used as an app screen. The app uses the separately documented Morning Lake background master as a native image layer and records its SHA in `Models/ASSET_PROVENANCE.md`.
+
+## iOS Home R1 · 2026-12-29
+
+For [iOS R1](ios-r1/CONTRACT.md) only. Preserve the preceding R1.1 model and API provenance. This reference refresh does not upgrade dependencies, open recognition admission or certify any backend deployment.
+
+| Main reference | Commit | Scope |
+|---|---|---|
+| pan277942135/Yujian_App_Aistudio | `3550a8741aec86a067c2a61f9a8d71fbfdd72f36` | Home HG22, photo planning, gesture routing, empty-home artwork and shutter optics, read only |
+| pan277942135/Yujian_App_iOS | `ee948fa794ff6073a117d1614774298ef7e8e8aa` | Pre-contract application, navigation, storage and simulator tests |
+| pan277942135/Yujian | `84f875ab77c097409e5c4b33fc1dba382d775600` | Repository revision only. No API changes in R1 |
+
+The R2.2 visual reference digest and the selected asset origins are in the contract and kit manifests. No private capture photos, runtime credentials or Android source code were imported.
