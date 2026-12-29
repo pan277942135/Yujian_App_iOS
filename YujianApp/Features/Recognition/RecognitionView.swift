@@ -371,6 +371,7 @@ struct RecognitionView: View {
     }
 
     private func cancelRecognition() {
+        recognitionResult?.contour?.revoke()
         activeRecognitionAttemptID = nil
         selection.invalidate()
         isLoadingPhoto = false

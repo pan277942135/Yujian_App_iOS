@@ -322,7 +322,7 @@ struct CatchComposerView: View {
         let container = modelContext.container
         let receipt: (submitted: CatchSubmission, reused: Bool)
         do {
-            receipt = try await CatchWriter.shared.commit(input, bytes: photo?.data, in: container)
+            receipt = try await CatchWriter.shared.commit(input, bytes: photo?.data, contour: recognition?.contour, in: container)
             if let timingContext {
                 await RecognitionDiagnostics.record(
                     context: timingContext,
@@ -351,6 +351,17 @@ struct CatchComposerView: View {
         let readbackStartedAt = RecognitionTimepoint.now
         do {
             let savedRecord = try await CatchWriter.shared.readback(receipt.submitted, in: container)
+            if let intent = recognition?.contour, intent.transfer() {
+                Task.detached(priority: .utility) {
+                    guard let mask = await intent.work.value else { return }
+                    do {
+                        try await CatchWriter.shared.enroll(mask, intent: intent, saved: savedRecord, in: container)
+                    } catch {
+                        // Optional enrichment cannot change a verified save into a failure.
+                        await CatchWriter.shared.reportContourFailure()
+                    }
+                }
+            }
             if let timingContext {
                 await RecognitionDiagnostics.record(
                     context: timingContext,

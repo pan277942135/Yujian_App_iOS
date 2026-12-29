@@ -23,6 +23,10 @@ final class SavedFishCatch {
     var imageSHA256: String?
     var entrySource: String
     var serverCatchID: String?
+    // Existing rows have no authorization. A mask and its revision commit together.
+    var contourAuthorization: String?
+    var contourRevision: String?
+    @Attribute(.externalStorage) var contourPayload: Data?
 
     init(
         clientRecordID: String,

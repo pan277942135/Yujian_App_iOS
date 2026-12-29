@@ -116,5 +116,16 @@ final class ContourIntent: Sendable {
             }
         }
     }
+    var binding: String {
+        [FishContourCandidate.source, session, photo, attempt, generation, sha].joined(separator: "|")
+    }
+
+    @MainActor private var transferred = false
+    @MainActor func revoke() { if !transferred { work.cancel() } }
+    @MainActor func transfer() -> Bool {
+        guard !transferred, !work.isCancelled else { return false }
+        transferred = true
+        return true
+    }
     deinit { work.cancel() }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import SwiftData
 import CryptoKit
 import ImageIO
 
@@ -78,7 +79,23 @@ private func digest(_ data:Data)->String {
     SHA256.hash(data:data).map {String(format:"%02x",$0)}.joined()
 }
 
+extension ContourEnvelope {
+    // Legacy v1 sidecars alone cannot establish an independent current revision.
+    static func authorized(_ bytes: Data, revision: String, binding: String, id: String, sha: String) -> Self? {
+        guard bytes.count < 1_000_000, digest(bytes) == revision,
+              let e = try? PropertyListDecoder().decode(Self.self, from: bytes),
+              e.attempt == id, e.version == FishContourCandidate.source,
+              e.valid(for: id, sha: sha, signature: MediaIdentity(owner: "local-device", record: id,
+                  version: FishContourCandidate.source, attempt: id, generation: binding,
+                  plan: e.plan, maskSHA: e.maskSHA)) else { return nil }
+        return e
+    }
+}
+
 struct NativePhoto:View {
+    @Environment(\.modelContext) private var context
+    @State private var suppressedTicket: Int?
+    @State private var rigKey = ""
     let record:SavedFishCatch
     var ticket:Int?
     @State private var rig:NativeRig?
@@ -92,6 +109,9 @@ struct NativePhoto:View {
         GeometryReader { g in
             let target = max(1280,Int(ceil(max(g.size.width,g.size.height)*scale/64))*64)
             let key=[String(target),client,file ?? "",sha ?? "",String(retry)].joined(separator:"|")
+            let revision = record.contourRevision ?? ""
+            let registration = key + "|" + revision
+            let rig = rigKey == registration ? self.rig : nil
             Group {
                 let w=g.size.width,h=g.size.height
                 if loadedKey==key,let image {
@@ -101,7 +121,7 @@ struct NativePhoto:View {
                                 .frame(width:w,height:h).clipped().blur(radius:18)
                         }
                         if let rig {
-                            RigFrame(rig:rig,image:image,size:g.size,ticket:ticket)
+                            RigFrame(rig:rig,image:image,size:g.size,ticket:ticket == suppressedTicket ? nil : ticket)
                         } else {
                             Image(uiImage:image).resizable().scaledToFit().frame(width:w,height:h)
                         }
@@ -116,44 +136,25 @@ struct NativePhoto:View {
                 }
             }.task(id:key) {
                 failed=false;image=nil
-                guard let url=CatchPhotoStorage.fileURL(for:file) else {failed=true;return}
-                rig=nil
-                let job=Task.detached(priority:.userInitiated) { () -> (CGImage,NativeRig?)? in
-                    guard let data=try? Data(contentsOf:url,options:.mappedIfSafe),!data.isEmpty,
-                          !Task.isCancelled else {return nil}
-                    let actual=digest(data)
-                    guard sha==nil || sha==actual else {return nil}
-                    guard let photo=await HomeImageCache.shared.photo(data,digest:actual,target:target) else {return nil}
-                    // A trusted independent manifest is required. Current R1.1 records have none.
-                    guard let sha,sha==actual,!Task.isCancelled,
-                          let proof=try? Data(contentsOf:url.appendingPathExtension("identity-v1")),
-                          let signature=try? JSONDecoder().decode(MediaIdentity.self,from:proof),
-                          signature.owner=="local-device",signature.record==client,
-                          let metadata=try? Data(contentsOf:url.appendingPathExtension("contour-v1")),
-                          let contour=try? JSONDecoder().decode(ContourEnvelope.self,from:metadata),
-                          contour.valid(for:client,sha:actual,signature:signature) else {return (photo,nil)}
-                    return (photo,NativeRig(contour,photo:photo))
-                }
-                let decoded=await withTaskCancellationHandler(operation:{await job.value},onCancel:{job.cancel()})
+                guard file != nil else {failed=true;return}
+                self.rig=nil
+                let decoded = await HomeImageCache.shared.displayPhoto(file: file, data: nil, digest: sha, pixels: target)
                 guard !Task.isCancelled else {return}
                 loadedKey=key
-                if let decoded {image=UIImage(cgImage:decoded.0);rig=decoded.1} else {failed=true}
+                if let decoded {image=UIImage(cgImage:decoded)} else {failed=true}
+            }
+            .task(id: registration + (loadedKey == key && image != nil ? "|ready" : "|waiting")) {
+                guard loadedKey == key, let photo = image?.cgImage, let sha, !revision.isEmpty else {return}
+                let container = context.container
+                guard let envelope = try? await CatchWriter.shared.loadContour(id: client, sha: sha,
+                    revision: revision, in: container), !Task.isCancelled else {return}
+                let prepared = await Task.detached(priority: .utility) { NativeRig(envelope, photo: photo) }.value
+                guard !Task.isCancelled, loadedKey == key else {return}
+                // A late contour must not start an animation on a settled card.
+                suppressedTicket = ticket
+                self.rig = prepared
+                rigKey = registration
             }
         }
-    }
-}
-
-// Call only from the same accepted local capture transaction. No registration
-// is attempted for recognition candidates without a separately verified mask.
-enum LocalContourStore {
-    static func enroll(_ envelope:ContourEnvelope,expected:MediaIdentity,client:String,file:String,sha:String) throws {
-        guard expected.owner=="local-device",expected.record==client,file==client+".image",
-              envelope.valid(for:client,sha:sha,signature:expected),
-              let url=CatchPhotoStorage.fileURL(for:file),digest(try Data(contentsOf:url))==sha else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        let encoder=JSONEncoder()
-        try encoder.encode(envelope).write(to:url.appendingPathExtension("contour-v1"),options:.atomic)
-        try encoder.encode(expected).write(to:url.appendingPathExtension("identity-v1"),options:.atomic)
     }
 }
