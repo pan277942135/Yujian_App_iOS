@@ -303,6 +303,21 @@ final class LaunchFlowTests: XCTestCase {
         previous.tap()
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["open-recognition"].exists)
+        // Exercise real SwiftUI hit testing, including the old shadow overlap.
+        for y: CGFloat in [0.05, 0.5, 0.95] {
+            for x: CGFloat in [0.05, 0.5, 0.95] {
+                XCTAssertTrue(archive.waitForExistence(timeout: 5))
+                XCTAssertGreaterThanOrEqual(archive.frame.width, 44)
+                XCTAssertGreaterThanOrEqual(archive.frame.height, 44)
+                archive.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+                guard add.waitForExistence(timeout: 5) else {
+                    XCTFail("Archive missed at \(x), \(y)")
+                    return
+                }
+                app.tabBars.buttons["首页"].tap()
+                XCTAssertTrue(next.waitForExistence(timeout: 5))
+            }
+        }
     }
 
     @MainActor

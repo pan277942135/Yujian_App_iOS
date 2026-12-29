@@ -52,6 +52,18 @@ struct HomeLayout {
         let edge = shutter + max(26, unit*96)
         return min(height-22, max(edge+23, min(height-25, height*1770/1864)))
     }
+    var allButton: CGRect {
+        CGRect(x: width/2 + width*370/844 - 64, y: section-24, width: 64, height: 48)
+    }
+    // Align the interactive surface with the face, not its 18-unit shadow margin.
+    var deck: CGRect {
+        CGRect(x: 0, y: center - 437*card, width: width, height: 874*card)
+    }
+    var neighborWidth: CGFloat { max(44, min(48, (width-636*card)/2)) }
+    func pageDelta(dx: CGFloat, dy: CGFloat, amount: Double, fast: Bool, lab: Bool) -> Int {
+        guard abs(dx) > abs(dy), fast || abs(amount) > (lab ? 0.5 : 0.30) else { return 0 }
+        return amount > 0 ? 1 : -1
+    }
     static let ink = Color(red:0.035,green:0.227,blue:0.267)
 }
 typealias HomeMedia = (String,HomeState)->AnyView

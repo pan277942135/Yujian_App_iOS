@@ -115,11 +115,14 @@ struct PopulatedHome:View {
             HStack {
                 Text("我的鱼获").font(.system(size:40*u,weight:.bold))
                 Spacer()
-                Button("全部 ›"){send(.archive)}.font(.system(size:32*u)).frame(minWidth:48,minHeight:48)
-                    .accessibilityIdentifier("open-catch-archive")
-            }.frame(width:w*740/844).position(x:w/2,y:l.section)
+                Button { send(.archive) } label: {
+                    Text("全部 ›").font(.system(size:32*u))
+                        .frame(width:l.allButton.width,height:l.allButton.height)
+                        .contentShape(Rectangle())
+                }.accessibilityIdentifier("open-catch-archive")
+            }.frame(width:w*740/844).position(x:w/2,y:l.section).zIndex(3)
             CatchCarousel(state:state,l:l,media:media,send:send)
-                .frame(width:w,height:910*l.card).position(x:w/2,y:l.center)
+                .frame(width:w,height:l.deck.height).position(x:w/2,y:l.center)
             if state.records.count>1 {
                 HStack(spacing:18*u) {
                     ForEach(0..<min(9,state.records.count),id:\.self) { i in

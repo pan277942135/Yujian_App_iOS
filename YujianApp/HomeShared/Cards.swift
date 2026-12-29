@@ -64,7 +64,7 @@ struct CatchCarousel:View {
             let i=state.selected+delta
             if state.records.indices.contains(i) {send(.select(state.records[i].id))}
         } label: {
-            Color.white.opacity(0.001).frame(width:min(48,(l.width-636*l.card)/2),height:690*l.card).contentShape(Rectangle())
+            Color.white.opacity(0.001).frame(width:l.neighborWidth,height:690*l.card).contentShape(Rectangle())
         }.accessibilityLabel(delta>0 ? "下一条鱼获":"上一条鱼获")
     }
     var body:some View {
@@ -90,7 +90,7 @@ struct CatchCarousel:View {
                 }
             }
         }
-        .frame(width:l.width,height:910*l.card)
+        .frame(width:l.width,height:l.deck.height)
         .contentShape(Rectangle())
         .overlay {
             HStack {
@@ -113,7 +113,7 @@ struct CatchCarousel:View {
             let fast=Date.now.timeIntervalSince(sampleT)<(state.lab ? 0.085:0.09) && abs(velocity)>(state.lab ? 320/pitch:0.85)
             let distance=state.deferDrag ? -v.translation.width/pitch:drag
             let amount=fast ? velocity:distance
-            let delta=abs(v.translation.width)>abs(v.translation.height) && (fast || abs(distance)>(state.lab ? 0.5:0.30)) ? (amount>0 ? 1:-1):0
+            let delta=l.pageDelta(dx:v.translation.width,dy:v.translation.height,amount:amount,fast:fast,lab:state.lab)
             sampleT=Date.distantPast;velocity=0
             let target=max(0,min(state.records.count-1,state.selected+delta))
             let gap=abs(Double(target-state.selected)-drag)
