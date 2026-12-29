@@ -153,3 +153,13 @@ for phase in ["library", "preparation", "pickerDiagnostic", "readyDiagnostic", "
     await checkSelection(phase, exit: false)
     await checkSelection(phase, exit: true)
 }
+
+let rowIDs = (0..<1000).map { "local:\($0)" } + ["local:0"]
+let rowIndex = HomeRowIndex(ids: rowIDs, digests: rowIDs.map { _ in nil })
+precondition(HomeRowIndex(ids: [], digests: []).photoOffset("photo:x") == nil)
+precondition(rowIndex["local:0"] == 0 && rowIndex["local:999"] == 999)
+precondition(rowIndex.photoOffset("lake") == nil && rowIndex.photoOffset("photo:gone") == nil)
+for n in 0..<1000 {
+    precondition(rowIndex.photoOffset("photo:" + rowIDs[n]) == n)
+}
+print("home index: empty, 1000 rows, duplicate, missing and non-photo keys ok")

@@ -28,8 +28,9 @@ struct HomeView: View {
         let cal = Calendar.shanghai
         let now = Date()
         let state = CatchMetrics.measure("HomeProjection") { snapshot(rows, cal, now) }
+        let index = HomeRowIndex(ids: state.records.map(\.id), digests: rows.map(\.imageSHA256))
         HomePresentation(selectedTab: $selectedTab, capture: $capture, transition: $transition,
-                         rows: rows, base: state, fetchFailed: _catches.fetchError != nil)
+                         rows: rows, index: index, base: state, fetchFailed: _catches.fetchError != nil)
     }
     private static func makeFormatter(_ pattern: String) -> DateFormatter {
         let value = DateFormatter()
@@ -68,6 +69,7 @@ private struct HomePresentation: View {
     @Binding var capture: CaptureRequest?
     @Binding var transition: HomeTransfer?
     let rows: [SavedFishCatch]
+    let index: HomeRowIndex
     let base: HomeState
     let fetchFailed: Bool
     @AppStorage("yujian.lastVerifiedCatch") private var verifiedID = ""
@@ -126,7 +128,8 @@ private struct HomePresentation: View {
     var body: some View {
         let state = presentation
         let render:HomeMedia={ key,s in
-            if key.hasPrefix("photo:"), let item = rows.first(where:{ "photo:"+$0.clientRecordID == key }) {
+            if let offset = index.photoOffset(key) {
+                let item = rows[offset]
                 return AnyView(NativePhoto(record:item,ticket:selected==item.clientRecordID ? ready:nil))
             }
             return AnyView(NativeWater(key:key,state:s))
@@ -137,7 +140,7 @@ private struct HomePresentation: View {
             case .interrupt: break
             case .retry: confirm()
             case .select(let id): select(id)
-            case .detail(let id): detail=rows.first { $0.clientRecordID==id }
+            case .detail(let id): detail=index[id].map { rows[$0] }
             case .archive: selectedTab = .catches
             case .guide: selectedTab = .guide
             case .camera:
@@ -157,7 +160,7 @@ private struct HomePresentation: View {
         .task(id: selectedTab == .home ? verifiedID : "") {
             let id = verifiedID
             guard !id.isEmpty, selectedTab == .home else { return }
-            if rows.contains(where: { $0.clientRecordID == id }) {
+            if index[id] != nil {
                 cancel()
                 selected = id
                 verifiedID = ""
@@ -188,8 +191,8 @@ private struct HomePresentation: View {
             cancel()
             Task { await HomeImageCache.shared.purge() }
         }
-        .onChange(of:rows.map { $0.imageSHA256 }) { _,_ in cancel() }
-        .onChange(of:rows.map(\.clientRecordID)) { old,new in
+        .onChange(of:index.digests) { _,_ in cancel() }
+        .onChange(of:index.ids) { old,new in
             cancel()
             if selectedTab == .home, new.contains(verifiedID) {
                 selected = verifiedID
