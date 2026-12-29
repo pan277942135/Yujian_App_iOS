@@ -6,13 +6,21 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      simulator_host:
+        description: macOS runner for the same strict Simulator regression
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-15-intel
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.simulator_host == 'macos-15-intel' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
