@@ -6,8 +6,8 @@ struct HomeScene:View {
     let send:(HomeAction)->Void
     var body:some View {
         GeometryReader { geo in
-            if geo.size.height < 510 {
-                ScrollView { content(HomeLayout(CGSize(width:geo.size.width,height:650))) }
+            if geo.size.height < HomeLayout.minimumHeight {
+                ScrollView { content(HomeLayout(CGSize(width:geo.size.width,height:HomeLayout.minimumHeight))) }
             } else {
                 content(HomeLayout(geo.size))
             }
@@ -75,8 +75,8 @@ struct EmptyHome:View {
             }
             Button {send(.album)} label: {
                 Label("从相册选择",systemImage:"photo").font(.system(size:max(14,32*l.unit),weight:.medium))
-                    .frame(height:48)
-            }.position(x:l.width/2,y:min(l.height-26,l.height*1788/1864))
+                    .frame(height:44)
+            }.position(x:l.width/2,y:l.albumY)
         }
     }
 }
@@ -111,7 +111,7 @@ struct PopulatedHome:View {
                 stat(state.species,"累计鱼种",.guide)
                 stat(state.records.count,"累计鱼获",.archive)
                 stat(state.days,"记录天数",.days)
-            }.frame(width:w*741/844).position(x:w/2,y:h*302/1864)
+            }.frame(width:w*741/844).position(x:w/2,y:l.statisticsY)
             HStack {
                 Text("我的鱼获").font(.system(size:40*u,weight:.bold))
                 Spacer()
@@ -130,7 +130,7 @@ struct PopulatedHome:View {
                 }.position(x:w/2,y:h*1412/1864)
             }
             Button("拍照识鱼"){send(.camera)}.font(.system(size:34*u,weight:.semibold))
-                .frame(height:48).position(x:w/2,y:min(h-25,h*1770/1864))
+                .frame(height:44).position(x:w/2,y:l.captionY)
         }
     }
 }
